@@ -3,6 +3,8 @@
    * Meus termos (AKA-109): os termos em vigor e a resposta do usuário.
    * Opcionais podem ser aceitos ou revogados a qualquer momento; cada mudança
    * grava uma nova resposta no servidor.
+   * Validade (AKA-117): cada resposta vale até uma data; vencida, o termo
+   * precisa ser respondido de novo.
    */
   import { onMounted, ref } from 'vue';
   import { FileCheck2 } from 'lucide-vue-next';
@@ -13,6 +15,9 @@
   const salvando = ref(null);
 
   const formatarData = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : '');
+
+  // Aceite em vigor: aceitou e a resposta ainda não venceu.
+  const emVigor = (termo) => termo.aceito === true && !termo.vencido;
 
   const carregar = async () => {
     erro.value = '';
@@ -50,8 +55,12 @@
           <strong>{{ termo.titulo }}</strong>
           <span class="termos__versao">v{{ termo.versao }}</span>
           <span class="termos__situacao">
-            <template v-if="termo.aceito === true">
-              Aceito em {{ formatarData(termo.respondido_em) }}
+            <template v-if="termo.vencido">
+              <span class="termos__vencido">Venceu em {{ formatarData(termo.valido_ate) }}</span>
+            </template>
+            <template v-else-if="termo.aceito === true">
+              Aceito em {{ formatarData(termo.respondido_em) }} · válido até
+              {{ formatarData(termo.valido_ate) }}
             </template>
             <template v-else-if="termo.aceito === false">Não aceito</template>
             <template v-else>Sem resposta</template>
@@ -61,11 +70,11 @@
         <button
           v-if="!termo.obrigatorio"
           type="button"
-          :class="['btn', termo.aceito ? 'btn--sec' : 'btn--pri']"
+          :class="['btn', emVigor(termo) ? 'btn--sec' : 'btn--pri']"
           :disabled="salvando === termo.id"
-          @click="alterar(termo, !termo.aceito)"
+          @click="alterar(termo, !emVigor(termo))"
         >
-          {{ termo.aceito ? 'Revogar' : 'Aceitar' }}
+          {{ emVigor(termo) ? 'Revogar' : termo.vencido ? 'Renovar' : 'Aceitar' }}
         </button>
       </li>
     </ul>
@@ -113,6 +122,10 @@
     display: block;
     color: #64748b;
     font-size: 0.78rem;
+  }
+  .termos__vencido {
+    color: #b45309;
+    font-weight: 600;
   }
   .termos__erro {
     color: #b91c1c;
