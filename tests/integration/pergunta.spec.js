@@ -181,12 +181,10 @@ describe('Pergunta à IA', () => {
           highlightRequest = new URL(request.url);
           return HttpResponse.json({ rectangles: [{ x0: 0.1, y0: 0.2, x1: 0.5, y1: 0.25 }] });
         }),
+        // Corpo em texto: o Blob do jsdom não tem stream() e quebra o Response do Node 22
         http.get(
           `${API}/documents/:id/paginas/:page/`,
-          () =>
-            new HttpResponse(new Blob(['png'], { type: 'image/png' }), {
-              headers: { 'Content-Type': 'image/png' },
-            })
+          () => new HttpResponse('png', { headers: { 'Content-Type': 'image/png' } })
         )
       );
       const wrapper = await perguntar('Quais materiais são compatíveis?');

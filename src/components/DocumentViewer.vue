@@ -141,7 +141,8 @@
     paginaAtual.value = numero;
     paginaDigitada.value = String(numero);
     erroPagina.value = '';
-    loadExcerptHighlight(numero);
+    // O destaque não segura a página: carrega em paralelo e trata o próprio erro
+    void loadExcerptHighlight(numero);
 
     imagemUrl.value = cache.get(numero)?.url || null;
     estadoPagina.value = imagemUrl.value ? 'pronta' : 'carregando';
