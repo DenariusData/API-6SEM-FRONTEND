@@ -17,6 +17,7 @@ export const MENUS_IMPLEMENTADOS = [
   'Validação',
   'Gestão de Usuários',
   'Auditoria',
+  'Incidentes',
   'Termos',
 ];
 
@@ -68,9 +69,11 @@ export const menusDoUsuario = (user) => {
     list = list.filter((m) => m !== 'Validação');
   }
 
-  // Consulta do log de auditoria (AKA-81): só ADMINISTRADOR, sempre no fim.
-  list = list.filter((m) => m !== 'Auditoria' && m !== 'Termos');
-  if (ehAdministrador(user)) list.push('Auditoria', 'Termos');
+  // Auditoria (AKA-81), Incidentes (AKA-114) e Termos (AKA-109): só
+  // ADMINISTRADOR, sempre no fim.
+  const SO_ADMIN = ['Auditoria', 'Incidentes', 'Termos'];
+  list = list.filter((m) => !SO_ADMIN.includes(m));
+  if (ehAdministrador(user)) list.push(...SO_ADMIN);
 
   return list.filter((m) => MENUS_IMPLEMENTADOS.includes(m));
 };

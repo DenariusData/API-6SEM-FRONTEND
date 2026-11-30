@@ -10,6 +10,10 @@
    * O log guarda só o uuid de quem fez a ação, e a tela mostra só o uuid
    * (AKA-116): nada de nome ou e-mail na auditoria. Linha sem usuário traz o
    * rótulo do backend ("Sistema" ou "Não identificado").
+   *
+   * Alertas de segurança (AKA-114): cada linha de alerta tem o botão
+   * "Confirmar incidente", que abre o modal para avisar os titulares afetados.
+   * Alerta já confirmado mostra a etiqueta "Incidente confirmado".
    */
   import { onMounted, reactive, ref, watch } from 'vue';
   import {
@@ -22,8 +26,11 @@
     RefreshCw,
     ScrollText,
     Search,
+    ShieldAlert,
   } from 'lucide-vue-next';
+  import ConfirmarIncidente from './ConfirmarIncidente.vue';
   import { exportarLogsAuditoriaCsv, listarLogsAuditoria } from '@/services/auditoria.js';
+  import { idDoAlerta, listarIncidentes } from '@/services/incidentes.js';
 
   const FILTROS_VAZIOS = { usuario: '', de: '', ate: '', acao: '' };
 
@@ -35,6 +42,12 @@
   const registros = ref([]);
   const acoes = ref([]);
   const copiado = ref('');
+  // Ids dos alertas já confirmados como incidente, e o alerta aberto no modal.
+  const alertasConfirmados = ref(new Set());
+  const alertaAberto = ref(null);
+
+  const ehAlerta = (r) => r.acao === 'ALERTA_SEGURANCA' && idDoAlerta(r.id) !== null;
+  const jaConfirmado = (r) => alertasConfirmados.value.has(idDoAlerta(r.id));
   const pagina = ref(1);
   const totalPaginas = ref(1);
   const total = ref(0);
@@ -160,7 +173,25 @@
     }
   }
 
-  onMounted(carregar);
+  async function carregarIncidentes() {
+    try {
+      const data = await listarIncidentes();
+      alertasConfirmados.value = new Set(
+        (data?.incidentes ?? []).map((i) => i.alerta_id).filter((id) => id !== null)
+      );
+    } catch {
+      alertasConfirmados.value = new Set(); // sem a lista, o backend recusa repetição (409)
+    }
+  }
+
+  function incidenteConfirmado(incidente) {
+    if (incidente?.alerta_id) {
+      alertasConfirmados.value = new Set([...alertasConfirmados.value, incidente.alerta_id]);
+    }
+    carregar();
+  }
+
+  onMounted(() => Promise.all([carregar(), carregarIncidentes()]));
 </script>
 
 <template>
@@ -288,6 +319,20 @@
             <td v-else class="sem-usuario">{{ r.usuario_rotulo }}</td>
             <td>
               <span class="etiqueta">{{ r.acao_rotulo }}</span>
+              <template v-if="ehAlerta(r)">
+                <span v-if="jaConfirmado(r)" class="etiqueta etiqueta--incidente">
+                  Incidente confirmado
+                </span>
+                <button
+                  v-else
+                  type="button"
+                  class="btn-incidente"
+                  @click="alertaAberto = idDoAlerta(r.id)"
+                >
+                  <ShieldAlert :size="14" aria-hidden="true" />
+                  Confirmar incidente
+                </button>
+              </template>
             </td>
             <td>{{ r.entidade_rotulo }}</td>
             <td class="mono registro" :title="r.registro_id || ''">{{ r.registro_id || '—' }}</td>
@@ -319,6 +364,13 @@
         </button>
       </div>
     </footer>
+
+    <ConfirmarIncidente
+      v-if="alertaAberto"
+      :alerta-id="alertaAberto"
+      @fechar="alertaAberto = null"
+      @confirmado="incidenteConfirmado"
+    />
   </section>
 </template>
 
@@ -532,6 +584,31 @@
   .sem-usuario {
     color: var(--suave);
     font-style: italic;
+  }
+  .etiqueta.etiqueta--incidente {
+    margin-left: 0.35rem;
+    background: #dcfce7;
+    color: #166534;
+  }
+  .btn-incidente {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin-left: 0.4rem;
+    padding: 0.2rem 0.55rem;
+    border: 1px solid #fecaca;
+    border-radius: 999px;
+    background: #fef2f2;
+    color: #b91c1c;
+    font: inherit;
+    font-size: 0.72rem;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn-incidente:hover,
+  .btn-incidente:focus-visible {
+    background: #fee2e2;
   }
   .campo--id {
     min-width: 290px;

@@ -13,6 +13,7 @@
   import MeusDados from './dashboard/MeusDados.vue';
   import LogAuditoria from './dashboard/LogAuditoria.vue';
   import TermosAdmin from './dashboard/TermosAdmin.vue';
+  import IncidentesAdmin from './dashboard/IncidentesAdmin.vue';
   import UploadDocumento from './UploadDocumento.vue';
   import {
     ehAdministrador,
@@ -478,7 +479,10 @@
       if (!usuarioPodeValidar(user) && activeMenu.value === 'Validação') {
         activeMenu.value = 'Início';
       }
-      if (!ehAdministrador(user) && activeMenu.value === 'Auditoria') {
+      if (
+        !ehAdministrador(user) &&
+        ['Auditoria', 'Incidentes', 'Termos'].includes(activeMenu.value)
+      ) {
         activeMenu.value = 'Início';
       }
     },
@@ -579,6 +583,9 @@
 
       <!-- Consulta do log de auditoria, só ADMINISTRADOR (AKA-81) -->
       <LogAuditoria v-else-if="activeMenu === 'Auditoria' && ehAdministrador(props.currentUser)" />
+      <IncidentesAdmin
+        v-else-if="activeMenu === 'Incidentes' && ehAdministrador(props.currentUser)"
+      />
       <TermosAdmin v-else-if="activeMenu === 'Termos' && ehAdministrador(props.currentUser)" />
 
       <DocumentsManager

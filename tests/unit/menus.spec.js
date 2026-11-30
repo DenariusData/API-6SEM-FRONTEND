@@ -23,7 +23,7 @@ describe('menu Auditoria (AKA-81)', () => {
   it('não repete e fica no fim', () => {
     const menus = menusDoUsuario({ ...admin, allowed_menus: ['Auditoria', 'Início'] });
     expect(menus.filter((m) => m === 'Auditoria')).toHaveLength(1);
-    expect(menus.slice(-2)).toEqual(['Auditoria', 'Termos']);
+    expect(menus.slice(-3)).toEqual(['Auditoria', 'Incidentes', 'Termos']);
   });
 
   it('reconhece o papel pelo código ou pelo nome', () => {
@@ -40,5 +40,15 @@ describe('menu Termos (AKA-109)', () => {
       'Termos'
     );
     expect(menusDoUsuario({ role: 'Engenharia', role_code: 'ENGENHARIA' })).not.toContain('Termos');
+  });
+});
+
+describe('menu Incidentes (AKA-114)', () => {
+  it('aparece só para o administrador, entre Auditoria e Termos', () => {
+    const menus = menusDoUsuario({ role: 'Administrador', role_code: 'ADMINISTRADOR' });
+    expect(menus.indexOf('Incidentes')).toBe(menus.indexOf('Auditoria') + 1);
+    expect(menusDoUsuario({ role: 'Qualidade', role_code: 'QUALIDADE' })).not.toContain(
+      'Incidentes'
+    );
   });
 });

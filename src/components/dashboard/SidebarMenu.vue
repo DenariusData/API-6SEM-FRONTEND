@@ -10,6 +10,7 @@
     UserCheck,
     FolderOpen,
     ScrollText,
+    ShieldAlert,
     FileCheck2,
   } from 'lucide-vue-next';
 
@@ -48,6 +49,8 @@
         return UserCheck;
       case 'Auditoria':
         return ScrollText;
+      case 'Incidentes':
+        return ShieldAlert;
       case 'Termos':
         return FileCheck2;
       default:
