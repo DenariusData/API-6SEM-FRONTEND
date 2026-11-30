@@ -585,7 +585,7 @@
     color: var(--suave);
     font-style: italic;
   }
-  .etiqueta--incidente {
+  .etiqueta.etiqueta--incidente {
     margin-left: 0.35rem;
     background: #dcfce7;
     color: #166534;
