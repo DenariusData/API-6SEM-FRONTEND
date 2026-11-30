@@ -4,9 +4,11 @@
  * Consulta do log de auditoria (AKA-81, RF29). Só ADMINISTRADOR: para os
  * outros papéis o backend responde 403.
  *
- * - listarLogsAuditoria: página do log com os filtros (usuário, de/até, ação)
+ * - listarLogsAuditoria: página do log com os filtros (id do usuário, de/até, ação)
  * - exportarLogsAuditoriaCsv: o resultado filtrado inteiro em CSV
- * - listarUsuariosParaFiltro: opções do filtro de usuário
+ *
+ * A auditoria mostra só o id do usuário (AKA-116): o filtro recebe o uuid e a
+ * tela não busca nomes na Gestão de Usuários.
  */
 
 import { apiFetch, apiFetchArquivo } from './api.js';
@@ -31,12 +33,4 @@ export function listarLogsAuditoria(filtros, page = 1) {
 /** @returns {Promise<{ blob: Blob, nome: string|null }>} */
 export function exportarLogsAuditoriaCsv(filtros) {
   return apiFetchArquivo(`/api/auditoria/logs/exportar/${consultaDosFiltros(filtros)}`);
-}
-
-/** Usuários cadastrados, por nome (endpoint de Gestão de Usuários, só admin). */
-export async function listarUsuariosParaFiltro() {
-  const data = await apiFetch('/api/auth/users/');
-  return (data?.users ?? [])
-    .map((u) => ({ id: u.id, nome: u.name }))
-    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }

@@ -7,11 +7,14 @@ const ACOES = [
   { valor: 'VISUALIZACAO', rotulo: 'Visualização' },
 ];
 
+const EDU = '0f8e2c1a-1111-4aaa-8bbb-000000000001';
+const EXCLUIDO = '7d3b9e44-2222-4ccc-9ddd-000000000002';
+
 const registro = (n, extra = {}) => ({
   id: `auditoria-${n}`,
   criado_em: '2026-11-10T15:24:00+00:00',
-  usuario_id: 'u-edu',
-  usuario_nome: 'Edu Engenharia',
+  usuario_id: EDU,
+  usuario_rotulo: null,
   acao: 'LOGIN',
   acao_rotulo: 'Login',
   entidade: 'USUARIO',
@@ -35,21 +38,11 @@ const json = (status, corpo) =>
     headers: { 'Content-Type': 'application/json' },
   });
 
-// `logs(url)` diz o que o GET da lista responde; usuários do filtro são fixos.
+// `logs(url)` diz o que o GET da lista responde.
 const montar = async ({ logs = () => json(200, pagina([registro(1)])), csv } = {}) => {
   const fetchMock = vi.fn((url) => {
     if (url.includes('/api/auditoria/logs/exportar/')) return Promise.resolve(csv(url));
     if (url.includes('/api/auditoria/logs/')) return Promise.resolve(logs(url));
-    if (url.endsWith('/api/auth/users/')) {
-      return Promise.resolve(
-        json(200, {
-          users: [
-            { id: 'u-edu', name: 'Edu Engenharia', email: 'edu@akaer.com.br' },
-            { id: 'u-ana', name: 'Ana Admin', email: 'ana@akaer.com.br' },
-          ],
-        })
-      );
-    }
     return Promise.resolve(json(404, {}));
   });
   vi.stubGlobal('fetch', fetchMock);
@@ -67,7 +60,7 @@ describe('LogAuditoria', () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => vi.unstubAllGlobals());
 
-  it('mostra data/hora em Brasília, usuário, ação, entidade e registro', async () => {
+  it('mostra data/hora em Brasília, id do usuário, ação, entidade e registro', async () => {
     const { wrapper } = await montar({
       logs: () =>
         json(
@@ -76,29 +69,70 @@ describe('LogAuditoria', () => {
             registro(1),
             registro(2, {
               id: 'acesso-7',
-              usuario_id: 'u-x',
-              usuario_nome: 'Usuário removido',
+              usuario_id: EXCLUIDO,
               acao: 'VISUALIZACAO',
               acao_rotulo: 'Visualização',
               entidade: 'DOCUMENTO',
               entidade_rotulo: 'Documento',
               registro_id: 'doc-123',
             }),
+            registro(3, { usuario_id: null, usuario_rotulo: 'Sistema' }),
           ])
         ),
     });
 
     const linhas = wrapper.findAll('tbody tr');
-    expect(linhas).toHaveLength(2);
+    expect(linhas).toHaveLength(3);
     // 15:24 UTC = 12:24 em Brasília
     expect(linhas[0].text()).toContain('10/11/2026');
     expect(linhas[0].text()).toContain('12:24:00');
-    expect(linhas[0].text()).toContain('Edu Engenharia');
+    expect(linhas[0].text()).toContain('0f8e2c1a…');
+    expect(linhas[0].find('.usuario-id .link').attributes('title')).toContain(EDU);
     expect(linhas[0].text()).toContain('Login');
-    expect(linhas[1].text()).toContain('Usuário removido');
+    expect(linhas[1].text()).toContain('7d3b9e44…');
+    expect(linhas[1].text()).not.toContain('removido');
     expect(linhas[1].text()).toContain('Visualização');
     expect(linhas[1].text()).toContain('Documento');
     expect(linhas[1].text()).toContain('doc-123');
+    expect(linhas[2].find('.sem-usuario').text()).toBe('Sistema');
+  });
+
+  it('não busca nomes de usuários nem mostra nome na tela', async () => {
+    const { wrapper, fetchMock } = await montar();
+    expect(fetchMock.mock.calls.some(([url]) => url.includes('/api/auth/users/'))).toBe(false);
+    expect(wrapper.text()).not.toContain('Engenharia');
+  });
+
+  it('clicar no id filtra por aquele usuário', async () => {
+    const { wrapper, fetchMock } = await montar();
+    await wrapper.find('.usuario-id .link').trigger('click');
+    await flushPromises();
+
+    expect(wrapper.find('#filtro-usuario').element.value).toBe(EDU);
+    const url = new URL(urlsDaLista(fetchMock).at(-1));
+    expect(url.searchParams.get('usuario')).toBe(EDU);
+  });
+
+  it('copia o id completo', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    const { wrapper } = await montar();
+    await wrapper.find('.copiar').trigger('click');
+    await flushPromises();
+    expect(writeText).toHaveBeenCalledWith(EDU);
+    expect(wrapper.find('.copiar').attributes('title')).toBe('Copiado');
+  });
+
+  it('recusa id que não é uuid sem consultar o backend', async () => {
+    const { wrapper, fetchMock } = await montar();
+    const antes = urlsDaLista(fetchMock).length;
+
+    await wrapper.find('#filtro-usuario').setValue('Edu Engenharia');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(urlsDaLista(fetchMock)).toHaveLength(antes);
+    expect(wrapper.find('[role="alert"]').text()).toContain('Id do usuário inválido');
   });
 
   it('é só leitura: não há botão de editar ou apagar', async () => {
@@ -107,11 +141,10 @@ describe('LogAuditoria', () => {
     expect(textos.some((t) => /editar|apagar|excluir|remover/.test(t))).toBe(false);
   });
 
-  it('preenche os filtros de usuário e ação', async () => {
+  it('filtro de usuário é um campo de id e o de ação traz as opções', async () => {
     const { wrapper } = await montar();
-    const usuarios = wrapper.findAll('#filtro-usuario option').map((o) => o.text());
+    expect(wrapper.find('#filtro-usuario').element.tagName).toBe('INPUT');
     const acoes = wrapper.findAll('#filtro-acao option').map((o) => o.text());
-    expect(usuarios).toEqual(['Todos', 'Ana Admin', 'Edu Engenharia']);
     expect(acoes).toEqual(['Todas', 'Login', 'Visualização']);
   });
 
@@ -123,7 +156,7 @@ describe('LogAuditoria', () => {
     await flushPromises();
     expect(urlsDaLista(fetchMock).at(-1)).toContain('page=2');
 
-    await wrapper.find('#filtro-usuario').setValue('u-edu');
+    await wrapper.find('#filtro-usuario').setValue(` ${EDU} `);
     await wrapper.find('#filtro-de').setValue('2026-11-01');
     await wrapper.find('#filtro-ate').setValue('2026-11-10');
     await wrapper.find('#filtro-acao').setValue('LOGIN');
@@ -132,7 +165,7 @@ describe('LogAuditoria', () => {
 
     const url = new URL(urlsDaLista(fetchMock).at(-1));
     expect(Object.fromEntries(url.searchParams)).toEqual({
-      usuario: 'u-edu',
+      usuario: EDU,
       de: '2026-11-01',
       ate: '2026-11-10',
       acao: 'LOGIN',
@@ -171,7 +204,7 @@ describe('LogAuditoria', () => {
     vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: criar, revokeObjectURL: vi.fn() }));
     const csv = vi.fn(
       () =>
-        new Response('﻿Data/hora (Brasília);Usuário\r\n', {
+        new Response('﻿Data/hora (Brasília);ID do usuário\r\n', {
           status: 200,
           headers: {
             'Content-Type': 'text/csv; charset=utf-8',
