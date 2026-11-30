@@ -4,12 +4,16 @@
    * Mostra só os termos que o usuário ainda não respondeu. Obrigatórios
    * precisam ser marcados para continuar; opcionais podem ficar desmarcados
    * (e ser revogados depois em Meus dados). O aceite é gravado no servidor.
+   * Validade (AKA-117): termo cuja resposta venceu volta para cá, com o aviso
+   * de que o aceite anterior expirou.
    */
   import { computed, onMounted, ref } from 'vue';
   import logoUrl from '@/assets/logo.png';
   import { termosPendentes, responderTermos } from '../services/api.js';
 
   const emit = defineEmits(['accept', 'decline']);
+
+  const formatarData = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : '');
 
   const termos = ref([]);
   const marcados = ref({});
@@ -89,6 +93,10 @@
               {{ termo.obrigatorio ? 'Obrigatório' : 'Opcional' }}
             </span>
           </h3>
+          <p v-if="termo.vencido" class="termo-vencido" role="note">
+            Seu aceite venceu em {{ formatarData(termo.valido_ate) }}. Leia e aceite de novo para
+            continuar.
+          </p>
           <p class="clause-text termo-texto">{{ termo.texto }}</p>
           <label class="termo-check">
             <input v-model="marcados[termo.id]" type="checkbox" />
@@ -302,6 +310,16 @@
     font-size: 0.72rem;
     font-weight: 600;
     color: #64748b;
+  }
+  .termo-vencido {
+    margin: 0.35rem 0 0.5rem;
+    padding: 0.5rem 0.75rem;
+    border-left: 3px solid #d97706;
+    border-radius: 6px;
+    background: #fffbeb;
+    color: #92400e;
+    font-size: 0.82rem;
+    font-weight: 600;
   }
   .termo-tag {
     margin-left: 0.4rem;

@@ -102,3 +102,78 @@ describe('Termos em Meus dados (AKA-109)', () => {
     await vi.waitFor(() => expect(wrapper.find('button').text()).toBe('Aceitar'));
   });
 });
+
+describe('Validade do consentimento (AKA-117)', () => {
+  beforeEach(() => {
+    localStorage.setItem('akaer_token', 'jwt-de-teste');
+  });
+
+  it('avisa na tela de termos que o aceite anterior venceu', async () => {
+    server.use(
+      http.get(`${API}/auth/termos-pendentes/`, () =>
+        HttpResponse.json({
+          termos: [
+            {
+              ...PENDENTES[0],
+              vencido: true,
+              respondido_em: '2025-11-20T12:00:00Z',
+              valido_ate: '2026-11-20T12:00:00Z',
+            },
+            PENDENTES[1],
+          ],
+        })
+      )
+    );
+
+    const wrapper = mount(TermsView);
+    await flushPromises();
+
+    const avisos = wrapper.findAll('.termo-vencido');
+    expect(avisos).toHaveLength(1);
+    expect(avisos[0].text()).toContain('Seu aceite venceu em 20/11/2026');
+  });
+
+  it('Meus dados mostra até quando vale e permite renovar o opcional vencido', async () => {
+    let enviado;
+    server.use(
+      http.get(`${API}/auth/termos/`, () =>
+        HttpResponse.json({
+          termos: [
+            {
+              ...PENDENTES[0],
+              aceito: true,
+              vencido: false,
+              respondido_em: '2026-11-23T12:00:00Z',
+              valido_ate: '2027-11-23T12:00:00Z',
+            },
+            {
+              ...PENDENTES[2],
+              aceito: true,
+              vencido: true,
+              respondido_em: '2025-10-01T12:00:00Z',
+              valido_ate: '2026-10-01T12:00:00Z',
+            },
+          ],
+        })
+      ),
+      http.post(`${API}/auth/termos/aceite/`, async ({ request }) => {
+        enviado = await request.json();
+        return HttpResponse.json({ pendentes: [], termos_pendentes: false });
+      })
+    );
+
+    const wrapper = mount(TermosConsentimento);
+    await flushPromises();
+    const itens = wrapper.findAll('.termos__item');
+
+    expect(itens[0].text()).toContain('válido até 23/11/2027');
+    expect(itens[1].text()).toContain('Venceu em 01/10/2026');
+    const botao = itens[1].find('button');
+    expect(botao.text()).toBe('Renovar');
+
+    await botao.trigger('click');
+    await flushPromises();
+
+    expect(enviado.respostas).toEqual([{ termo_id: 3, aceito: true }]);
+  });
+});
