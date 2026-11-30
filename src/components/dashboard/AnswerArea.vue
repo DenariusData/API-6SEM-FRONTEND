@@ -283,6 +283,7 @@
           :document-id="String(fonteAberta.documentId)"
           :pagina-inicial="Number(fonteAberta.pageStart) || 1"
           :titulo="fonteAberta.documentName || fonteAberta.title || ''"
+          :excerpt-id="fonteAberta.excerptId || ''"
         />
       </div>
     </div>

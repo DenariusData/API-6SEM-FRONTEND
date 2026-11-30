@@ -186,6 +186,19 @@ export async function buscarPagina(id, numero, options = {}) {
   return apiFetchBlob(`/api/documents/${id}/paginas/${numero}/`, options);
 }
 
+/**
+ * Retângulos do trecho na página, para destacá-lo no visualizador (AKA-71).
+ *
+ * @param {string} id - Identificador único (UUID) do documento
+ * @param {number} page - Número da página (começa em 1)
+ * @param {string} excerptId - Id do trecho (trecho_id da fonte)
+ * @returns {Promise<object>} { rectangles: [{ x0, y0, x1, y1 }] } em fração da página
+ */
+export async function fetchExcerptHighlight(id, page, excerptId) {
+  const query = new URLSearchParams({ excerpt: excerptId });
+  return apiFetch(`/api/documents/${id}/paginas/${page}/highlight/?${query}`);
+}
+
 export default {
   listarPendentes,
   listarMeus,
@@ -195,4 +208,5 @@ export default {
   reenviar,
   visualizar,
   buscarPagina,
+  fetchExcerptHighlight,
 };

@@ -365,6 +365,8 @@
         // Abre no visualizador seguro (AKA-61); nunca link direto para o arquivo
         documentId: fonte.documento_id || null,
         pageStart: fonte.pagina_inicio || 1,
+        // Trecho usado na resposta, destacado no visualizador (AKA-71)
+        excerptId: fonte.trecho_id ? String(fonte.trecho_id) : '',
         // Base pública (sem documento no sistema): PDF público do EverySpec
         publicUrl: fonte.documento_id ? null : fonte.url_pdf || null,
       }));

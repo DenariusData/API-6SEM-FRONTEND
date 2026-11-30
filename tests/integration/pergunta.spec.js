@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
 import { http, HttpResponse } from 'msw';
 import DashboardView from '@/components/DashboardView.vue';
@@ -128,6 +128,78 @@ describe('Pergunta à IA', () => {
     expect(fonte.find('a.btn-view-source').attributes('href')).toBe(
       'https://everyspec.com/FED-STD-123H.pdf#page=7'
     );
+  });
+
+  describe('source opened in the viewer (AKA-71)', () => {
+    const DOCUMENT_ID = '0b6f3c1e-1111-4222-8333-944455556666';
+    let originalCreateObjectURL;
+    let originalRevokeObjectURL;
+
+    beforeEach(() => {
+      // jsdom não implementa blob URLs; o visualizador usa um por página
+      originalCreateObjectURL = URL.createObjectURL;
+      originalRevokeObjectURL = URL.revokeObjectURL;
+      URL.createObjectURL = vi.fn(() => 'blob:page');
+      URL.revokeObjectURL = vi.fn();
+    });
+
+    afterEach(() => {
+      URL.createObjectURL = originalCreateObjectURL;
+      URL.revokeObjectURL = originalRevokeObjectURL;
+    });
+
+    it('opens the source with its excerpt highlighted', async () => {
+      let highlightRequest;
+      server.use(
+        http.post(`${API}/perguntas/`, () =>
+          HttpResponse.json({
+            resposta: 'A marcação deve ser legível e durável [1].',
+            encontrou: true,
+            idioma: 'pt-BR',
+            fontes: [
+              {
+                numero: 1,
+                documento_id: DOCUMENT_ID,
+                trecho_id: '42',
+                documento: 'MAT-COMP-001',
+                revisao: 'B',
+                pagina: '3',
+                pagina_inicio: 3,
+                pagina_fim: 3,
+                titulo: 'Compatibility of Materials Guideline',
+                url_pdf: null,
+                similaridade: 0.8,
+                citada: true,
+              },
+            ],
+          })
+        ),
+        http.get(`${API}/documents/:id/visualizar/`, () =>
+          HttpResponse.json({ total_paginas: 5, titulo: 'Compatibility of Materials Guideline' })
+        ),
+        http.get(`${API}/documents/:id/paginas/:page/highlight/`, ({ request }) => {
+          highlightRequest = new URL(request.url);
+          return HttpResponse.json({ rectangles: [{ x0: 0.1, y0: 0.2, x1: 0.5, y1: 0.25 }] });
+        }),
+        http.get(
+          `${API}/documents/:id/paginas/:page/`,
+          () =>
+            new HttpResponse(new Blob(['png'], { type: 'image/png' }), {
+              headers: { 'Content-Type': 'image/png' },
+            })
+        )
+      );
+      const wrapper = await perguntar('Quais materiais são compatíveis?');
+
+      await wrapper.find('button.btn-view-source').trigger('click');
+      await vi.waitFor(() =>
+        expect(document.body.querySelectorAll('[data-test="excerpt-mark"]')).toHaveLength(1)
+      );
+
+      expect(highlightRequest.pathname).toBe(`/api/documents/${DOCUMENT_ID}/paginas/3/highlight/`);
+      expect(highlightRequest.searchParams.get('excerpt')).toBe('42');
+      wrapper.unmount();
+    });
   });
 
   it('não mostra os blocos quando a IA não encontrou base nos documentos', async () => {

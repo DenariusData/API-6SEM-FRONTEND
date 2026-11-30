@@ -10,9 +10,12 @@
    *   revogados ao trocar de página e todos são revogados ao fechar.
    * - Sem download nem impressão: imagem com draggable="false", sem menu de contexto
    *   e com Ctrl+S / Ctrl+P bloqueados enquanto o visualizador está aberto.
+   * - Com `excerptId` (AKA-71), destaca o trecho da resposta na página aberta. O
+   *   destaque é opcional: se a busca falhar, a página aparece sem marca.
    */
   import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue';
-  import { visualizar, buscarPagina } from '../services/documentos.js';
+  import { visualizar, buscarPagina, fetchExcerptHighlight } from '../services/documentos.js';
+  import { rectangleStyle } from '../utils/excerptHighlight.js';
   import {
     ChevronLeft,
     ChevronRight,
@@ -38,6 +41,11 @@
       type: String,
       default: '',
     },
+    // Id do trecho usado na resposta (trecho_id da fonte); vazio = sem destaque
+    excerptId: {
+      type: String,
+      default: '',
+    },
   });
 
   const ZOOM_MIN = 50;
@@ -57,6 +65,8 @@
   const erroPagina = ref('');
   const imagemUrl = ref(null);
   const zoom = ref(100);
+  // Retângulos do trecho na página atual, em fração da página (AKA-71)
+  const excerptMarks = ref([]);
 
   const temAnterior = computed(() => paginaAtual.value > 1);
   const temProxima = computed(() => paginaAtual.value < totalPaginas.value);
@@ -114,10 +124,24 @@
       err?.detail || err?.message || 'Não foi possível abrir o documento. Tente novamente.';
   };
 
+  const loadExcerptHighlight = async (pageNumber) => {
+    excerptMarks.value = [];
+    if (!props.excerptId) return;
+    const generation = geracao;
+    try {
+      const data = await fetchExcerptHighlight(props.documentId, pageNumber, props.excerptId);
+      if (generation !== geracao || paginaAtual.value !== pageNumber) return;
+      excerptMarks.value = Array.isArray(data?.rectangles) ? data.rectangles : [];
+    } catch {
+      // Sem destaque a página continua legível; o erro da página é tratado à parte
+    }
+  };
+
   const mostrarPagina = async (numero) => {
     paginaAtual.value = numero;
     paginaDigitada.value = String(numero);
     erroPagina.value = '';
+    loadExcerptHighlight(numero);
 
     imagemUrl.value = cache.get(numero)?.url || null;
     estadoPagina.value = imagemUrl.value ? 'pronta' : 'carregando';
@@ -179,6 +203,7 @@
 
     liberarTudo();
     imagemUrl.value = null;
+    excerptMarks.value = [];
     estado.value = 'carregando';
     mensagemErro.value = '';
     totalPaginas.value = 0;
@@ -383,6 +408,14 @@
             draggable="false"
             @dragstart.prevent
           />
+          <span
+            v-for="(mark, index) in excerptMarks"
+            :key="index"
+            class="excerpt-mark"
+            :style="rectangleStyle(mark)"
+            aria-hidden="true"
+            data-test="excerpt-mark"
+          />
         </div>
       </template>
     </div>
@@ -519,8 +552,18 @@
   }
 
   .page-wrapper {
+    position: relative;
     flex-shrink: 0;
     max-width: none;
+  }
+
+  /* Trecho da resposta destacado na página (AKA-71) */
+  .excerpt-mark {
+    position: absolute;
+    background: rgba(255, 214, 0, 0.35);
+    border-radius: 2px;
+    mix-blend-mode: multiply;
+    pointer-events: none;
   }
 
   .page-image {
