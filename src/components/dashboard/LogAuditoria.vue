@@ -2,29 +2,28 @@
   /**
    * Consulta do log de auditoria (AKA-81, RF29). Só ADMINISTRADOR.
    *
-   * Filtros por usuário, período (de/até) e ação, combináveis; lista paginada
+   * Filtros por id do usuário, período (de/até) e ação, combináveis; lista paginada
    * do mais recente para o mais antigo, em horário de Brasília; exportação do
    * resultado filtrado em CSV. Só leitura: não há como editar ou apagar
    * registros (o log é só de inclusão, AKA-80).
    *
-   * O log guarda só o uuid de quem fez a ação; o nome vem do backend, que
-   * busca nas credenciais na hora ("Usuário removido" se não existe mais).
+   * O log guarda só o uuid de quem fez a ação, e a tela mostra só o uuid
+   * (AKA-116): nada de nome ou e-mail na auditoria. Linha sem usuário traz o
+   * rótulo do backend ("Sistema" ou "Não identificado").
    */
   import { onMounted, reactive, ref, watch } from 'vue';
   import {
     AlertCircle,
+    Check,
     ChevronLeft,
     ChevronRight,
+    Copy,
     Download,
     RefreshCw,
     ScrollText,
     Search,
   } from 'lucide-vue-next';
-  import {
-    exportarLogsAuditoriaCsv,
-    listarLogsAuditoria,
-    listarUsuariosParaFiltro,
-  } from '@/services/auditoria.js';
+  import { exportarLogsAuditoriaCsv, listarLogsAuditoria } from '@/services/auditoria.js';
 
   const FILTROS_VAZIOS = { usuario: '', de: '', ate: '', acao: '' };
 
@@ -35,7 +34,7 @@
 
   const registros = ref([]);
   const acoes = ref([]);
-  const usuarios = ref([]);
+  const copiado = ref('');
   const pagina = ref(1);
   const totalPaginas = ref(1);
   const total = ref(0);
@@ -55,6 +54,11 @@
     second: '2-digit',
   });
   const formatarDataHora = (iso) => (iso ? FORMATO_DATA_HORA.format(new Date(iso)) : '—');
+
+  // Na tabela o uuid aparece abreviado; o completo fica no title e na cópia.
+  const abreviarId = (id) => (id ? `${id.slice(0, 8)}…` : '');
+
+  const UUID = /^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$/i;
 
   const textoDoErro = (e, padrao) => {
     if (e?.status === 403) return 'Apenas administradores podem consultar o log de auditoria.';
@@ -88,6 +92,11 @@
 
   async function aplicar() {
     erroFiltro.value = '';
+    formulario.usuario = formulario.usuario.trim();
+    if (formulario.usuario && !UUID.test(formulario.usuario)) {
+      erroFiltro.value = 'Id do usuário inválido. Cole o id completo (uuid).';
+      return;
+    }
     if (formulario.de && formulario.ate && formulario.ate < formulario.de) {
       erroFiltro.value = 'A data final não pode ser anterior à inicial.';
       return;
@@ -134,17 +143,24 @@
     }
   }
 
-  async function carregarUsuarios() {
+  function filtrarPorUsuario(id) {
+    formulario.usuario = id;
+    return aplicar();
+  }
+
+  async function copiarId(id) {
     try {
-      usuarios.value = await listarUsuariosParaFiltro();
+      await navigator.clipboard.writeText(id);
+      copiado.value = id;
+      setTimeout(() => {
+        if (copiado.value === id) copiado.value = '';
+      }, 1500);
     } catch {
-      usuarios.value = []; // o filtro de usuário fica só com "Todos"
+      copiado.value = '';
     }
   }
 
-  onMounted(async () => {
-    await Promise.all([carregar(), carregarUsuarios()]);
-  });
+  onMounted(carregar);
 </script>
 
 <template>
@@ -182,12 +198,16 @@
     </header>
 
     <form class="filtros" aria-label="Filtros do log" @submit.prevent="aplicar">
-      <label class="campo">
-        <span>Usuário</span>
-        <select id="filtro-usuario" v-model="formulario.usuario">
-          <option value="">Todos</option>
-          <option v-for="u in usuarios" :key="u.id" :value="u.id">{{ u.nome }}</option>
-        </select>
+      <label class="campo campo--id">
+        <span>Id do usuário</span>
+        <input
+          id="filtro-usuario"
+          v-model="formulario.usuario"
+          type="text"
+          placeholder="Cole o id (uuid)"
+          autocomplete="off"
+          spellcheck="false"
+        />
       </label>
       <label class="campo">
         <span>De</span>
@@ -236,7 +256,7 @@
         <thead>
           <tr>
             <th>Data/hora (Brasília)</th>
-            <th>Usuário</th>
+            <th>Id do usuário</th>
             <th>Ação</th>
             <th>Entidade</th>
             <th>Registro</th>
@@ -245,9 +265,27 @@
         <tbody>
           <tr v-for="r in registros" :key="r.id">
             <td class="mono">{{ formatarDataHora(r.criado_em) }}</td>
-            <td :class="{ 'sem-usuario': !r.usuario_id || r.usuario_nome === 'Usuário removido' }">
-              {{ r.usuario_nome }}
+            <td v-if="r.usuario_id" class="usuario-id">
+              <button
+                type="button"
+                class="link mono"
+                :title="`${r.usuario_id} — filtrar por este id`"
+                @click="filtrarPorUsuario(r.usuario_id)"
+              >
+                {{ abreviarId(r.usuario_id) }}
+              </button>
+              <button
+                type="button"
+                class="copiar"
+                :aria-label="`Copiar o id ${r.usuario_id}`"
+                :title="copiado === r.usuario_id ? 'Copiado' : 'Copiar id'"
+                @click="copiarId(r.usuario_id)"
+              >
+                <Check v-if="copiado === r.usuario_id" :size="14" />
+                <Copy v-else :size="14" />
+              </button>
             </td>
+            <td v-else class="sem-usuario">{{ r.usuario_rotulo }}</td>
             <td>
               <span class="etiqueta">{{ r.acao_rotulo }}</span>
             </td>
@@ -494,6 +532,39 @@
   .sem-usuario {
     color: var(--suave);
     font-style: italic;
+  }
+  .campo--id {
+    min-width: 290px;
+  }
+  .usuario-id {
+    white-space: nowrap;
+  }
+  .usuario-id .link {
+    padding: 0;
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .usuario-id .link:hover,
+  .usuario-id .link:focus-visible {
+    text-decoration: underline;
+  }
+  .copiar {
+    display: inline-grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    margin-left: 0.3rem;
+    border: 1px solid var(--borda);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--suave);
+    cursor: pointer;
+    vertical-align: middle;
+  }
+  .copiar:hover,
+  .copiar:focus-visible {
+    color: var(--roxo);
+    border-color: var(--roxo);
   }
   .etiqueta {
     display: inline-block;
