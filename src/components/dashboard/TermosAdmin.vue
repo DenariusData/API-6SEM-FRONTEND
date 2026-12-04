@@ -11,7 +11,7 @@
    */
   import { computed, onMounted, reactive, ref } from 'vue';
   import { FilePlus2, Pencil } from 'lucide-vue-next';
-  import { cadastrarTermo, listarTermos } from '../../services/api.js';
+  import { cadastrarTermo, listarDocumentosTermos, listarTermos } from '../../services/api.js';
   import { proximaVersao, separarPartes } from '../../utils/termos.js';
 
   const termos = ref([]);
@@ -32,6 +32,22 @@
   const salvando = ref(false);
 
   const partes = computed(() => separarPartes(termos.value));
+
+  // AKA-120: cada conjunto de termos em vigor é uma versão do documento, com
+  // hash próprio. É a ela que cada resposta do usuário aponta.
+  const documentos = ref([]);
+  const erroDocumentos = ref('');
+  const carregarDocumentos = async () => {
+    try {
+      const data = await listarDocumentosTermos();
+      documentos.value = data?.documentos ?? [];
+      erroDocumentos.value = '';
+    } catch (e) {
+      erroDocumentos.value = e?.message || 'Não foi possível carregar as versões do documento.';
+    }
+  };
+  const hashCurto = (hash) => (hash ? `${hash.slice(0, 12)}…` : '');
+  const dataHora = (iso) => new Date(iso).toLocaleString('pt-BR');
 
   const carregar = async () => {
     try {
@@ -83,7 +99,7 @@
         : `Termo "${data.termo.titulo}" v${data.termo.versao} cadastrado.`;
       editando.value = null;
       Object.assign(form, vazio());
-      await carregar();
+      await Promise.all([carregar(), carregarDocumentos()]);
     } catch (e) {
       erro.value = e?.message || 'Não foi possível cadastrar o termo.';
     } finally {
@@ -91,7 +107,7 @@
     }
   };
 
-  onMounted(carregar);
+  onMounted(() => Promise.all([carregar(), carregarDocumentos()]));
 </script>
 
 <template>
@@ -231,10 +247,70 @@
         </tbody>
       </table>
     </details>
+
+    <details v-if="documentos.length || erroDocumentos" class="anteriores documentos">
+      <summary>Versões do documento ({{ documentos.length }})</summary>
+      <p class="nota">
+        Cada conjunto de termos em vigor é uma versão do documento, com hash próprio. A resposta de
+        cada usuário aponta para a versão que ele viu; nenhuma versão pode ser alterada nem apagada.
+      </p>
+      <p v-if="erroDocumentos" class="erro">{{ erroDocumentos }}</p>
+      <table v-else class="tabela">
+        <thead>
+          <tr>
+            <th>Versão</th>
+            <th>Vigente desde</th>
+            <th>Hash</th>
+            <th>Termos</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="(d, i) in documentos" :key="d.id">
+            <td>
+              #{{ d.id }}
+              <span v-if="i === 0" class="em-vigor">em vigor</span>
+            </td>
+            <td>{{ dataHora(d.vigente_desde) }}</td>
+            <td>
+              <code :title="d.hash">{{ hashCurto(d.hash) }}</code>
+            </td>
+            <td>
+              <ul class="termos-doc">
+                <li v-for="t in d.termos" :key="t.id">
+                  {{ t.titulo }} v{{ t.versao }}
+                  <small>({{ t.obrigatorio ? 'obrigatório' : 'opcional' }})</small>
+                </li>
+              </ul>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </details>
   </section>
 </template>
 
 <style scoped>
+  .documentos .nota {
+    margin: 0.5rem 0;
+    color: #64748b;
+    font-size: 0.8rem;
+  }
+  .documentos code {
+    font-size: 0.78rem;
+  }
+  .em-vigor {
+    margin-left: 0.35rem;
+    padding: 0.05rem 0.4rem;
+    border-radius: 999px;
+    background: #dcfce7;
+    color: #166534;
+    font-size: 0.7rem;
+    font-weight: 600;
+  }
+  .termos-doc {
+    margin: 0;
+    padding-left: 1rem;
+  }
   .termos-admin header h2 {
     margin: 0;
     font-size: 1.3rem;
