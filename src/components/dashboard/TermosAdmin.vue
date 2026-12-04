@@ -95,7 +95,7 @@
     try {
       const data = await cadastrarTermo({ ...form, validade_dias: validade });
       sucesso.value = edicao
-        ? `Parte "${data.termo.titulo}" publicada na versão ${data.termo.versao}. As outras partes continuam valendo.`
+        ? `Parte "${data.termo.titulo}" publicada na versão ${data.termo.versao}. Isso gera uma nova versão do documento: todos os usuários respondem o documento inteiro de novo.`
         : `Termo "${data.termo.titulo}" v${data.termo.versao} cadastrado.`;
       editando.value = null;
       Object.assign(form, vazio());
@@ -115,9 +115,10 @@
     <header>
       <h2>Termos</h2>
       <p>
-        Cada parte do termo é editada sozinha: ao publicar uma nova versão de uma parte, só ela
-        volta para o aceite dos usuários, e as outras continuam valendo. Cada parte tem o seu
-        obrigatório ou opcional. Depois da validade, o aceite vence e o usuário aceita de novo.
+        Os termos formam um documento, como uma folha de papel: ao publicar uma nova versão de
+        qualquer parte, o documento passa a ser outro e todos os usuários respondem o documento
+        inteiro de novo. Cada parte tem o seu obrigatório ou opcional. Depois da validade, o aceite
+        vence e o usuário aceita de novo.
       </p>
     </header>
 

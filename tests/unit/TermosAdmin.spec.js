@@ -146,6 +146,7 @@ describe('TermosAdmin (edição por parte)', () => {
       validade_dias: 180,
     });
     expect(wrapper.text()).toContain('Parte "Aviso de Privacidade" publicada na versão 1.1');
+    expect(wrapper.text()).toContain('todos os usuários respondem o documento inteiro de novo');
   });
 
   it('depois de publicar, o formulário volta a cadastrar parte nova', async () => {
