@@ -212,3 +212,86 @@ describe('TermosAdmin (edição por parte)', () => {
     expect(wrapper.text()).toContain('cadastrado');
   });
 });
+
+const DOCUMENTOS = [
+  {
+    id: 2,
+    hash: 'b'.repeat(64),
+    vigente_desde: '2026-12-01T12:00:00Z',
+    termos: [
+      { id: 2, titulo: 'Termo de Uso', versao: '3.0', obrigatorio: true, hash: 'c'.repeat(64) },
+      { id: 3, titulo: 'Comunicações', versao: '1.0', obrigatorio: false, hash: 'd'.repeat(64) },
+    ],
+  },
+  {
+    id: 1,
+    hash: 'a'.repeat(64),
+    vigente_desde: '2026-11-23T12:00:00Z',
+    termos: [
+      { id: 1, titulo: 'Termo de Uso', versao: '2.1', obrigatorio: true, hash: 'e'.repeat(64) },
+    ],
+  },
+];
+
+describe('TermosAdmin (versões do documento, AKA-120)', () => {
+  beforeEach(() => localStorage.setItem('akaer_token', 'jwt-de-teste'));
+  afterEach(() => vi.unstubAllGlobals());
+
+  const montarComDocumentos = async (respostaDocumentos) => {
+    const fetchMock = vi.fn((url, opcoes = {}) => {
+      if (url.endsWith('/api/termos/documentos/')) return Promise.resolve(respostaDocumentos());
+      if (url.endsWith('/api/termos/') && opcoes.method === 'POST') {
+        return Promise.resolve(json(201, { termo: { ...TERMO, id: 2, versao: '3.0' } }));
+      }
+      if (url.endsWith('/api/termos/')) return Promise.resolve(json(200, { termos: [TERMO] }));
+      return Promise.resolve(json(404, {}));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const wrapper = mount(TermosAdmin);
+    await flushPromises();
+    return { wrapper, fetchMock };
+  };
+
+  it('lista cada versão do documento com hash, data e os termos', async () => {
+    const { wrapper } = await montarComDocumentos(() => json(200, { documentos: DOCUMENTOS }));
+    const secao = wrapper.find('details.documentos');
+    expect(secao.find('summary').text()).toContain('Versões do documento (2)');
+
+    const linhas = secao.findAll('tbody tr');
+    expect(linhas).toHaveLength(2);
+    expect(linhas[0].text()).toContain('em vigor');
+    expect(linhas[0].text()).toContain('Termo de Uso v3.0');
+    expect(linhas[0].text()).toContain('Comunicações v1.0');
+    expect(linhas[0].find('code').attributes('title')).toBe('b'.repeat(64));
+    expect(linhas[0].find('code').text()).toBe(`${'b'.repeat(12)}…`);
+    expect(linhas[1].text()).not.toContain('em vigor');
+  });
+
+  it('recarrega as versões depois de publicar um termo', async () => {
+    const { wrapper, fetchMock } = await montarComDocumentos(() =>
+      json(200, { documentos: DOCUMENTOS })
+    );
+    const chamadas = () =>
+      fetchMock.mock.calls.filter(([url]) => url.endsWith('/api/termos/documentos/')).length;
+    expect(chamadas()).toBe(1);
+
+    await wrapper.find('input[type="text"]').setValue('Termo de Uso');
+    await wrapper.findAll('input[type="text"]')[1].setValue('3.0');
+    await wrapper.find('textarea').setValue('Texto novo');
+    await wrapper.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(chamadas()).toBe(2);
+  });
+
+  it('sem versões não mostra a seção', async () => {
+    const { wrapper } = await montarComDocumentos(() => json(200, { documentos: [] }));
+    expect(wrapper.find('details.documentos').exists()).toBe(false);
+  });
+
+  it('erro ao carregar as versões não esconde o resto da tela', async () => {
+    const { wrapper } = await montarComDocumentos(() => json(500, { error: 'falhou' }));
+    expect(wrapper.find('details.documentos .erro').exists()).toBe(true);
+    expect(wrapper.find('form').exists()).toBe(true);
+  });
+});
