@@ -91,15 +91,145 @@ describe('Termos em Meus dados (AKA-109)', () => {
 
     const wrapper = mount(TermosConsentimento);
     await flushPromises();
-    const botoes = wrapper.findAll('button');
-    expect(botoes).toHaveLength(1); // só o opcional tem botão
-    expect(botoes[0].text()).toBe('Revogar');
+    const acoes = wrapper.findAll('button').filter((b) => !b.text().includes('Visualizar'));
+    expect(acoes).toHaveLength(1); // só o opcional tem Aceitar/Revogar
+    expect(acoes[0].text()).toBe('Revogar');
 
-    await botoes[0].trigger('click');
+    await acoes[0].trigger('click');
     await flushPromises();
 
     expect(enviado.respostas).toEqual([{ termo_id: 3, aceito: false }]);
-    await vi.waitFor(() => expect(wrapper.find('button').text()).toBe('Aceitar'));
+    await vi.waitFor(() =>
+      expect(
+        wrapper
+          .findAll('button')
+          .filter((b) => !b.text().includes('Visualizar'))
+          .at(0)
+          .text()
+      ).toBe('Aceitar')
+    );
+  });
+});
+
+describe('Visualizar termo em Meus dados', () => {
+  const ACEITOS = [
+    {
+      ...PENDENTES[0],
+      texto: 'Primeira linha do termo.\nSegunda linha do termo.',
+      aceito: true,
+      respondido_em: '2026-11-23T12:00:00Z',
+      valido_ate: '2027-11-23T12:00:00Z',
+    },
+    { ...PENDENTES[1], aceito: true, respondido_em: '2026-11-23T12:00:00Z' },
+    { ...PENDENTES[2], aceito: false, respondido_em: '2026-11-23T12:00:00Z' },
+  ];
+
+  const montar = async () => {
+    let posts = 0;
+    server.use(
+      http.get(`${API}/auth/termos/`, () => HttpResponse.json({ termos: ACEITOS })),
+      http.post(`${API}/auth/termos/aceite/`, () => {
+        posts += 1;
+        return HttpResponse.json({ pendentes: [], termos_pendentes: false });
+      })
+    );
+    const wrapper = mount(TermosConsentimento, { attachTo: document.body });
+    await flushPromises();
+    return { wrapper, posts: () => posts };
+  };
+
+  const visualizar = (wrapper, titulo) =>
+    wrapper.find(`button[aria-label="Visualizar termo: ${titulo}"]`);
+
+  it('todo termo tem o botão Visualizar termo, obrigatório ou opcional, aceito ou não', async () => {
+    const { wrapper } = await montar();
+
+    const botoes = wrapper.findAll('button').filter((b) => b.text().includes('Visualizar termo'));
+    expect(botoes).toHaveLength(3);
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('abre o texto completo do termo, com título e versão, só para leitura', async () => {
+    const { wrapper } = await montar();
+
+    await visualizar(wrapper, 'Termo de Uso').trigger('click');
+
+    const janela = wrapper.find('[role="dialog"]');
+    expect(janela.exists()).toBe(true);
+    expect(janela.text()).toContain('Termo de Uso');
+    expect(janela.text()).toContain('v2.1');
+    expect(janela.text()).toContain('Primeira linha do termo.');
+    expect(janela.text()).toContain('Segunda linha do termo.');
+    expect(janela.find('input, textarea').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('cada botão abre o texto do seu próprio termo', async () => {
+    const { wrapper } = await montar();
+
+    await visualizar(wrapper, 'Aviso de Privacidade').trigger('click');
+
+    const janela = wrapper.find('[role="dialog"]');
+    expect(janela.text()).toContain('Texto 2');
+    expect(janela.text()).not.toContain('Primeira linha do termo.');
+    wrapper.unmount();
+  });
+
+  it('abrir e ler o termo não grava resposta nem muda a situação dele', async () => {
+    const { wrapper, posts } = await montar();
+    const antes = wrapper.find('.termos__lista').text();
+
+    await visualizar(wrapper, 'Comunicações por e-mail').trigger('click');
+    await wrapper.find('button[aria-label="Fechar"]').trigger('click');
+    await flushPromises();
+
+    expect(posts()).toBe(0);
+    expect(wrapper.find('.termos__lista').text()).toBe(antes);
+    wrapper.unmount();
+  });
+
+  it('fecha pelo botão Fechar e devolve o foco ao botão que abriu', async () => {
+    const { wrapper } = await montar();
+    const botao = visualizar(wrapper, 'Termo de Uso');
+
+    await botao.trigger('click');
+    await wrapper.find('button[aria-label="Fechar"]').trigger('click');
+
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+    expect(document.activeElement).toBe(botao.element);
+    wrapper.unmount();
+  });
+
+  it('fecha com a tecla Esc', async () => {
+    const { wrapper } = await montar();
+
+    await visualizar(wrapper, 'Termo de Uso').trigger('click');
+    await wrapper.find('[data-testid="termo-fundo"]').trigger('keydown', { key: 'Escape' });
+
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('fecha ao clicar fora da janela, mas não ao clicar no texto', async () => {
+    const { wrapper } = await montar();
+
+    await visualizar(wrapper, 'Termo de Uso').trigger('click');
+    await wrapper.find('.termos__texto').trigger('click');
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true);
+
+    await wrapper.find('[data-testid="termo-fundo"]').trigger('click');
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('o foco vai para o botão Fechar quando a janela abre', async () => {
+    const { wrapper } = await montar();
+
+    await visualizar(wrapper, 'Termo de Uso').trigger('click');
+
+    expect(document.activeElement).toBe(wrapper.find('button[aria-label="Fechar"]').element);
+    wrapper.unmount();
   });
 });
 
@@ -168,7 +298,7 @@ describe('Validade do consentimento (AKA-117)', () => {
 
     expect(itens[0].text()).toContain('válido até 23/11/2027');
     expect(itens[1].text()).toContain('Venceu em 01/10/2026');
-    const botao = itens[1].find('button');
+    const botao = itens[1].findAll('button').find((b) => !b.text().includes('Visualizar'));
     expect(botao.text()).toBe('Renovar');
 
     await botao.trigger('click');
