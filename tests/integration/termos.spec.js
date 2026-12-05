@@ -111,7 +111,7 @@ describe('Termos em Meus dados (AKA-109)', () => {
   });
 });
 
-describe('Visualizar termo em Meus dados', () => {
+describe('Visualizar termos em Meus dados', () => {
   const ACEITOS = [
     {
       ...PENDENTES[0],
@@ -124,10 +124,10 @@ describe('Visualizar termo em Meus dados', () => {
     { ...PENDENTES[2], aceito: false, respondido_em: '2026-11-23T12:00:00Z' },
   ];
 
-  const montar = async () => {
+  const montar = async (termos = ACEITOS) => {
     let posts = 0;
     server.use(
-      http.get(`${API}/auth/termos/`, () => HttpResponse.json({ termos: ACEITOS })),
+      http.get(`${API}/auth/termos/`, () => HttpResponse.json({ termos })),
       http.post(`${API}/auth/termos/aceite/`, () => {
         posts += 1;
         return HttpResponse.json({ pendentes: [], termos_pendentes: false });
@@ -138,49 +138,63 @@ describe('Visualizar termo em Meus dados', () => {
     return { wrapper, posts: () => posts };
   };
 
-  const visualizar = (wrapper, titulo) =>
-    wrapper.find(`button[aria-label="Visualizar termo: ${titulo}"]`);
+  const botaoVisualizar = (wrapper) =>
+    wrapper.findAll('button').filter((b) => b.text().includes('Visualizar'));
 
-  it('todo termo tem o botão Visualizar termo, obrigatório ou opcional, aceito ou não', async () => {
+  it('tem um único botão Visualizar termos, e nenhum botão de visualizar em cada termo', async () => {
     const { wrapper } = await montar();
 
-    const botoes = wrapper.findAll('button').filter((b) => b.text().includes('Visualizar termo'));
-    expect(botoes).toHaveLength(3);
+    const botoes = botaoVisualizar(wrapper);
+    expect(botoes).toHaveLength(1);
+    expect(botoes[0].text()).toBe('Visualizar termos');
+    expect(wrapper.findAll('.termos__item button[aria-label^="Visualizar"]')).toHaveLength(0);
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
     wrapper.unmount();
   });
 
-  it('abre o texto completo do termo, com título e versão, só para leitura', async () => {
+  it('abre todos os termos juntos, cada um com título, versão e texto completo', async () => {
     const { wrapper } = await montar();
 
-    await visualizar(wrapper, 'Termo de Uso').trigger('click');
+    await botaoVisualizar(wrapper)[0].trigger('click');
 
     const janela = wrapper.find('[role="dialog"]');
-    expect(janela.exists()).toBe(true);
-    expect(janela.text()).toContain('Termo de Uso');
-    expect(janela.text()).toContain('v2.1');
-    expect(janela.text()).toContain('Primeira linha do termo.');
-    expect(janela.text()).toContain('Segunda linha do termo.');
+    const documentos = janela.findAll('.termos__documento');
+    expect(documentos).toHaveLength(3);
+    expect(documentos[0].text()).toContain('Termo de Uso');
+    expect(documentos[0].text()).toContain('v2.1');
+    expect(documentos[0].text()).toContain('Primeira linha do termo.');
+    expect(documentos[0].text()).toContain('Segunda linha do termo.');
+    expect(documentos[1].text()).toContain('Aviso de Privacidade');
+    expect(documentos[1].text()).toContain('Texto 2');
+    expect(documentos[2].text()).toContain('Comunicações por e-mail');
+    expect(documentos[2].text()).toContain('Texto 3');
     expect(janela.find('input, textarea').exists()).toBe(false);
     wrapper.unmount();
   });
 
-  it('cada botão abre o texto do seu próprio termo', async () => {
+  it('indica se cada termo é obrigatório ou opcional', async () => {
     const { wrapper } = await montar();
 
-    await visualizar(wrapper, 'Aviso de Privacidade').trigger('click');
+    await botaoVisualizar(wrapper)[0].trigger('click');
 
-    const janela = wrapper.find('[role="dialog"]');
-    expect(janela.text()).toContain('Texto 2');
-    expect(janela.text()).not.toContain('Primeira linha do termo.');
+    const documentos = wrapper.findAll('.termos__documento');
+    expect(documentos[0].text()).toContain('Obrigatório');
+    expect(documentos[2].text()).toContain('Opcional');
     wrapper.unmount();
   });
 
-  it('abrir e ler o termo não grava resposta nem muda a situação dele', async () => {
+  it('sem termos, não mostra o botão', async () => {
+    const { wrapper } = await montar([]);
+
+    expect(botaoVisualizar(wrapper)).toHaveLength(0);
+    wrapper.unmount();
+  });
+
+  it('abrir e ler os termos não grava resposta nem muda a situação deles', async () => {
     const { wrapper, posts } = await montar();
     const antes = wrapper.find('.termos__lista').text();
 
-    await visualizar(wrapper, 'Comunicações por e-mail').trigger('click');
+    await botaoVisualizar(wrapper)[0].trigger('click');
     await wrapper.find('button[aria-label="Fechar"]').trigger('click');
     await flushPromises();
 
@@ -191,7 +205,7 @@ describe('Visualizar termo em Meus dados', () => {
 
   it('fecha pelo botão Fechar e devolve o foco ao botão que abriu', async () => {
     const { wrapper } = await montar();
-    const botao = visualizar(wrapper, 'Termo de Uso');
+    const botao = botaoVisualizar(wrapper)[0];
 
     await botao.trigger('click');
     await wrapper.find('button[aria-label="Fechar"]').trigger('click');
@@ -204,7 +218,7 @@ describe('Visualizar termo em Meus dados', () => {
   it('fecha com a tecla Esc', async () => {
     const { wrapper } = await montar();
 
-    await visualizar(wrapper, 'Termo de Uso').trigger('click');
+    await botaoVisualizar(wrapper)[0].trigger('click');
     await wrapper.find('[data-testid="termo-fundo"]').trigger('keydown', { key: 'Escape' });
 
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
@@ -214,7 +228,7 @@ describe('Visualizar termo em Meus dados', () => {
   it('fecha ao clicar fora da janela, mas não ao clicar no texto', async () => {
     const { wrapper } = await montar();
 
-    await visualizar(wrapper, 'Termo de Uso').trigger('click');
+    await botaoVisualizar(wrapper)[0].trigger('click');
     await wrapper.find('.termos__texto').trigger('click');
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true);
 
@@ -226,7 +240,7 @@ describe('Visualizar termo em Meus dados', () => {
   it('o foco vai para o botão Fechar quando a janela abre', async () => {
     const { wrapper } = await montar();
 
-    await visualizar(wrapper, 'Termo de Uso').trigger('click');
+    await botaoVisualizar(wrapper)[0].trigger('click');
 
     expect(document.activeElement).toBe(wrapper.find('button[aria-label="Fechar"]').element);
     wrapper.unmount();

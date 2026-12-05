@@ -5,7 +5,8 @@
    * grava uma nova resposta no servidor.
    * Validade (AKA-117): cada resposta vale até uma data; vencida, o termo
    * precisa ser respondido de novo.
-   * Visualizar termo: abre o texto do termo em leitura, sem mudar a resposta.
+   * Visualizar termos: um único botão abre o texto de todos os termos juntos,
+   * só para leitura, sem mudar nenhuma resposta.
    */
   import { nextTick, onMounted, ref } from 'vue';
   import { Eye, FileCheck2, X } from 'lucide-vue-next';
@@ -14,7 +15,7 @@
   const termos = ref([]);
   const erro = ref('');
   const salvando = ref(null);
-  const lendo = ref(null);
+  const lendo = ref(false);
   const botaoFechar = ref(null);
   let botaoDeOrigem = null;
 
@@ -46,17 +47,17 @@
     }
   };
 
-  // Abre o termo só para leitura. Guarda o botão que abriu, para devolver o foco
-  // a ele ao fechar (quem usa o teclado volta ao ponto onde estava).
-  const visualizar = async (termo, evento) => {
+  // Abre todos os termos juntos, só para leitura. Guarda o botão que abriu, para
+  // devolver o foco a ele ao fechar (quem usa o teclado volta ao ponto onde estava).
+  const visualizar = async (evento) => {
     botaoDeOrigem = evento?.currentTarget ?? null;
-    lendo.value = termo;
+    lendo.value = true;
     await nextTick();
     botaoFechar.value?.focus();
   };
 
   const fechar = () => {
-    lendo.value = null;
+    lendo.value = false;
     botaoDeOrigem?.focus();
     botaoDeOrigem = null;
   };
@@ -66,7 +67,12 @@
 
 <template>
   <section class="termos">
-    <h3><FileCheck2 :size="16" aria-hidden="true" /> Termos e consentimentos</h3>
+    <div class="termos__topo">
+      <h3><FileCheck2 :size="16" aria-hidden="true" /> Termos e consentimentos</h3>
+      <button v-if="termos.length" type="button" class="btn btn--sec" @click="visualizar($event)">
+        <Eye :size="13" aria-hidden="true" /> Visualizar termos
+      </button>
+    </div>
     <p v-if="erro" class="termos__erro" role="alert">{{ erro }}</p>
     <ul class="termos__lista">
       <li v-for="termo in termos" :key="termo.id" class="termos__item">
@@ -86,25 +92,15 @@
             · {{ termo.obrigatorio ? 'Obrigatório' : 'Opcional' }}
           </span>
         </div>
-        <div class="termos__acoes">
-          <button
-            type="button"
-            class="btn btn--sec"
-            :aria-label="`Visualizar termo: ${termo.titulo}`"
-            @click="visualizar(termo, $event)"
-          >
-            <Eye :size="13" aria-hidden="true" /> Visualizar termo
-          </button>
-          <button
-            v-if="!termo.obrigatorio"
-            type="button"
-            :class="['btn', emVigor(termo) ? 'btn--sec' : 'btn--pri']"
-            :disabled="salvando === termo.id"
-            @click="alterar(termo, !emVigor(termo))"
-          >
-            {{ emVigor(termo) ? 'Revogar' : termo.vencido ? 'Renovar' : 'Aceitar' }}
-          </button>
-        </div>
+        <button
+          v-if="!termo.obrigatorio"
+          type="button"
+          :class="['btn', emVigor(termo) ? 'btn--sec' : 'btn--pri']"
+          :disabled="salvando === termo.id"
+          @click="alterar(termo, !emVigor(termo))"
+        >
+          {{ emVigor(termo) ? 'Revogar' : termo.vencido ? 'Renovar' : 'Aceitar' }}
+        </button>
       </li>
     </ul>
 
@@ -119,13 +115,10 @@
         class="termos__janela"
         role="dialog"
         aria-modal="true"
-        :aria-label="`${lendo.titulo}, versão ${lendo.versao}`"
+        aria-label="Termos e consentimentos"
       >
         <header class="termos__janela-topo">
-          <div>
-            <h4>{{ lendo.titulo }}</h4>
-            <span class="termos__versao">v{{ lendo.versao }}</span>
-          </div>
+          <h4>Termos e consentimentos</h4>
           <button
             ref="botaoFechar"
             type="button"
@@ -136,7 +129,18 @@
             <X :size="16" aria-hidden="true" />
           </button>
         </header>
-        <p class="termos__texto">{{ lendo.texto }}</p>
+        <div class="termos__leitura">
+          <article v-for="termo in termos" :key="termo.id" class="termos__documento">
+            <h5>
+              {{ termo.titulo }}
+              <span class="termos__versao">v{{ termo.versao }}</span>
+              <span class="termos__versao"
+                >· {{ termo.obrigatorio ? 'Obrigatório' : 'Opcional' }}</span
+              >
+            </h5>
+            <p class="termos__texto">{{ termo.texto }}</p>
+          </article>
+        </div>
       </div>
     </div>
   </section>
@@ -151,11 +155,18 @@
     background: #fff;
     max-width: 480px;
   }
+  .termos__topo {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+  }
   .termos h3 {
     display: flex;
     align-items: center;
     gap: 0.4rem;
-    margin: 0 0 0.75rem;
+    margin: 0;
     font-size: 1rem;
     color: #1e293b;
   }
@@ -192,11 +203,6 @@
     color: #b91c1c;
     font-size: 0.85rem;
   }
-  .termos__acoes {
-    display: flex;
-    flex-shrink: 0;
-    gap: 0.4rem;
-  }
   .termos__fundo {
     position: fixed;
     inset: 0;
@@ -220,13 +226,12 @@
   .termos__janela-topo {
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
+    align-items: center;
     gap: 0.75rem;
     padding: 1rem 1.25rem 0.75rem;
     border-bottom: 1px solid #e2e8f0;
   }
   .termos__janela-topo h4 {
-    display: inline;
     margin: 0;
     font-size: 1rem;
     color: #1e293b;
@@ -243,10 +248,24 @@
   .termos__fechar:hover {
     background: #f1f5f9;
   }
+  .termos__leitura {
+    overflow-y: auto;
+    padding: 0.25rem 1.25rem 1.25rem;
+  }
+  .termos__documento {
+    padding-top: 1rem;
+  }
+  .termos__documento + .termos__documento {
+    margin-top: 1rem;
+    border-top: 1px solid #e2e8f0;
+  }
+  .termos__documento h5 {
+    margin: 0 0 0.4rem;
+    font-size: 0.92rem;
+    color: #1e293b;
+  }
   .termos__texto {
     margin: 0;
-    padding: 1rem 1.25rem 1.25rem;
-    overflow-y: auto;
     white-space: pre-line;
     font-size: 0.88rem;
     line-height: 1.6;
