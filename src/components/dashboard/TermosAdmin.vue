@@ -1,42 +1,49 @@
 <script setup>
   /**
-   * Termos (administrador, AKA-109): cada parte do termo (Termo de Uso, Aviso de
-   * Privacidade, Compartilhamento...) é editada sozinha.
-   * Editar uma parte abre o formulário já preenchido e publica uma nova versão
-   * só dela: as outras continuam valendo, e só quem ainda não aceitou a parte
-   * nova volta a responder. Cada parte tem o seu "obrigatório ou opcional".
-   * Parte nova = título que ainda não existe.
+   * Termos (administrador, AKA-109): os termos formam um documento e só o
+   * documento tem versão (1, 2, 3...). Não se edita uma cláusula sozinha:
+   * "Editar documento" abre todas as cláusulas já preenchidas, o administrador
+   * altera, adiciona ou remove o que precisar e publica o documento inteiro
+   * como uma versão nova, que todos os usuários respondem de novo.
+   * Cada cláusula tem o seu aceite e o seu "obrigatório ou opcional".
    * Validade (AKA-117): por quantos dias o aceite vale; depois o usuário
    * precisa aceitar de novo.
    */
-  import { computed, onMounted, reactive, ref } from 'vue';
-  import { FilePlus2, Pencil } from 'lucide-vue-next';
-  import { cadastrarTermo, listarDocumentosTermos, listarTermos } from '../../services/api.js';
-  import { proximaVersao, separarPartes } from '../../utils/termos.js';
+  import { computed, nextTick, onMounted, ref } from 'vue';
+  import { FilePlus2, Pencil, Plus, Trash2 } from 'lucide-vue-next';
+  import {
+    listarDocumentosTermos,
+    listarTermos,
+    publicarDocumentoTermos,
+  } from '../../services/api.js';
+  import {
+    VALIDADE_MAXIMA,
+    clausulaVazia,
+    clausulasEmVigor,
+    documentoEmVigor,
+    mudou,
+    validarClausulas,
+  } from '../../utils/termos.js';
 
   const termos = ref([]);
-  const VALIDADE_PADRAO = 365;
-  const VALIDADE_MAXIMA = 3650;
-  const vazio = () => ({
-    titulo: '',
-    versao: '',
-    texto: '',
-    obrigatorio: true,
-    validade_dias: VALIDADE_PADRAO,
-  });
-  const form = reactive(vazio());
-  const editando = ref(null);
-  const formulario = ref(null);
   const erro = ref('');
   const sucesso = ref('');
   const salvando = ref(false);
 
-  const partes = computed(() => separarPartes(termos.value));
+  // Formulário do documento inteiro; null enquanto não está editando.
+  const form = ref(null);
+  const formulario = ref(null);
+  let proximaChave = 0;
+  const comChave = (clausula) => ({ ...clausula, chave: ++proximaChave });
 
-  // AKA-120: cada conjunto de termos em vigor é uma versão do documento, com
-  // hash próprio. É a ela que cada resposta do usuário aponta.
+  const vigentes = computed(() => termos.value.filter((t) => t.ativo));
+  const emVigor = computed(() => clausulasEmVigor(termos.value));
+
+  // Cada conjunto de cláusulas em vigor é uma versão do documento, com hash
+  // próprio (AKA-120). É a ela que cada resposta do usuário aponta.
   const documentos = ref([]);
   const erroDocumentos = ref('');
+  const documentoAtual = computed(() => documentoEmVigor(documentos.value, termos.value));
   const carregarDocumentos = async () => {
     try {
       const data = await listarDocumentosTermos();
@@ -58,50 +65,55 @@
     }
   };
 
-  const editar = (termo) => {
-    editando.value = termo;
+  const editar = async () => {
     erro.value = '';
     sucesso.value = '';
-    Object.assign(form, {
-      titulo: termo.titulo,
-      versao: proximaVersao(termo.versao),
-      texto: termo.texto ?? '',
-      obrigatorio: termo.obrigatorio,
-      validade_dias: termo.validade_dias,
-    });
+    const atuais = emVigor.value.map(comChave);
+    form.value = atuais.length ? atuais : [comChave(clausulaVazia())];
+    await nextTick();
     formulario.value?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   };
 
-  const cancelar = () => {
-    editando.value = null;
-    erro.value = '';
-    Object.assign(form, vazio());
+  const adicionar = () => {
+    form.value.push(comChave(clausulaVazia()));
   };
 
-  const salvar = async () => {
+  const remover = (indice) => {
+    form.value.splice(indice, 1);
+  };
+
+  const cancelar = () => {
+    form.value = null;
+    erro.value = '';
+  };
+
+  const publicar = async () => {
     erro.value = '';
     sucesso.value = '';
-    const validade = Number(form.validade_dias);
-    if (!Number.isInteger(validade) || validade < 1 || validade > VALIDADE_MAXIMA) {
-      erro.value = `Informe a validade em dias (de 1 a ${VALIDADE_MAXIMA}).`;
+    const clausulas = form.value.map((c) => ({
+      titulo: c.titulo.trim(),
+      texto: c.texto.trim(),
+      obrigatorio: c.obrigatorio,
+      validade_dias: Number(c.validade_dias),
+    }));
+    const problema = validarClausulas(form.value);
+    if (problema) {
+      erro.value = problema;
       return;
     }
-    if (editando.value && form.versao.trim() === editando.value.versao) {
-      erro.value = `Informe uma versão diferente da atual (v${editando.value.versao}).`;
+    if (!mudou(emVigor.value, clausulas)) {
+      erro.value = 'Nenhuma cláusula mudou: não há versão nova do documento a publicar.';
       return;
     }
-    const edicao = !!editando.value;
     salvando.value = true;
     try {
-      const data = await cadastrarTermo({ ...form, validade_dias: validade });
-      sucesso.value = edicao
-        ? `Parte "${data.termo.titulo}" publicada na versão ${data.termo.versao}. Isso gera uma nova versão do documento: todos os usuários respondem o documento inteiro de novo.`
-        : `Termo "${data.termo.titulo}" v${data.termo.versao} cadastrado.`;
-      editando.value = null;
-      Object.assign(form, vazio());
-      await Promise.all([carregar(), carregarDocumentos()]);
+      const data = await publicarDocumentoTermos(clausulas);
+      sucesso.value = `Documento publicado na versão ${data.documento.numero}. Todos os usuários respondem o documento inteiro de novo.`;
+      form.value = null;
+      await carregar();
+      await carregarDocumentos();
     } catch (e) {
-      erro.value = e?.message || 'Não foi possível cadastrar o termo.';
+      erro.value = e?.message || 'Não foi possível publicar o documento.';
     } finally {
       salvando.value = false;
     }
@@ -115,145 +127,126 @@
     <header>
       <h2>Termos</h2>
       <p>
-        Os termos formam um documento, como uma folha de papel: ao publicar uma nova versão de
-        qualquer parte, o documento passa a ser outro e todos os usuários respondem o documento
-        inteiro de novo. Cada parte tem o seu obrigatório ou opcional. Depois da validade, o aceite
-        vence e o usuário aceita de novo.
+        Os termos formam um documento, como uma folha de papel, e só o documento tem versão. Para
+        mudar qualquer cláusula, edite o documento e publique uma nova versão: todos os usuários
+        respondem o documento inteiro de novo. Cada cláusula tem o seu aceite e o seu obrigatório ou
+        opcional. Depois da validade, o aceite vence e o usuário aceita de novo.
       </p>
     </header>
 
-    <table class="tabela">
+    <p v-if="sucesso" class="ok" role="status">{{ sucesso }}</p>
+    <p v-if="erro && !form" class="erro" role="alert">{{ erro }}</p>
+
+    <table v-if="vigentes.length" class="tabela">
       <caption>
-        Partes em vigor
+        Documento em vigor<template v-if="documentoAtual">
+          · versão {{ documentoAtual.numero }}</template
+        >
       </caption>
       <thead>
         <tr>
-          <th>Parte</th>
-          <th>Versão</th>
+          <th>Cláusula</th>
           <th>Tipo</th>
           <th>Validade</th>
-          <th>Publicada em</th>
-          <th><span class="sr-only">Ações</span></th>
         </tr>
       </thead>
       <tbody>
-        <tr v-for="t in partes.vigentes" :key="t.id">
+        <tr v-for="t in vigentes" :key="t.id">
           <td>
             <strong>{{ t.titulo }}</strong>
             <span v-if="t.texto" class="previa">{{ t.texto }}</span>
           </td>
-          <td>{{ t.versao }}</td>
           <td>
             <span :class="['tag', t.obrigatorio ? 'tag--obrig' : 'tag--opc']">
               {{ t.obrigatorio ? 'Obrigatório' : 'Opcional' }}
             </span>
           </td>
           <td>{{ t.validade_dias }} dias</td>
-          <td>{{ new Date(t.criado_em).toLocaleDateString('pt-BR') }}</td>
-          <td>
-            <button
-              type="button"
-              class="btn-editar"
-              :aria-label="`Editar a parte ${t.titulo}`"
-              @click="editar(t)"
-            >
-              <Pencil :size="14" aria-hidden="true" />
-              Editar
-            </button>
-          </td>
         </tr>
       </tbody>
     </table>
+    <p v-else-if="!erro" class="vazio">Ainda não há termos em vigor.</p>
 
-    <form ref="formulario" class="cartao" novalidate @submit.prevent="salvar">
-      <h3 v-if="editando" class="titulo-form">
-        Editando a parte "{{ editando.titulo }}" (versão atual {{ editando.versao }})
+    <button v-if="!form" type="button" class="btn" @click="editar">
+      <Pencil :size="15" aria-hidden="true" />
+      {{ vigentes.length ? 'Editar documento (nova versão)' : 'Criar documento' }}
+    </button>
+
+    <form v-if="form" ref="formulario" class="cartao" novalidate @submit.prevent="publicar">
+      <h3 class="titulo-form">
+        Nova versão do documento<template v-if="documentoAtual">
+          (a atual é a versão {{ documentoAtual.numero }})</template
+        >
       </h3>
-      <h3 v-else class="titulo-form">Nova parte</h3>
-      <p v-if="editando" class="dica">
-        Só esta parte ganha uma nova versão e volta para o aceite. As outras continuam valendo.
+      <p class="dica">
+        Altere, adicione ou remova cláusulas. Ao publicar, o documento inteiro ganha uma nova versão
+        e todos os usuários o respondem de novo. As cláusulas que você não mexer continuam iguais.
       </p>
-      <p v-if="sucesso" class="ok" role="status">{{ sucesso }}</p>
       <p v-if="erro" class="erro" role="alert">{{ erro }}</p>
-      <div class="linha">
+
+      <fieldset v-for="(c, i) in form" :key="c.chave" class="clausula">
+        <legend>Cláusula {{ i + 1 }}</legend>
+        <div class="linha">
+          <label>
+            Título
+            <input
+              v-model="c.titulo"
+              type="text"
+              maxlength="150"
+              placeholder="ex.: Compartilhamento de dados"
+              required
+            />
+          </label>
+          <label class="validade">
+            Validade (dias)
+            <input
+              v-model.number="c.validade_dias"
+              type="number"
+              min="1"
+              :max="VALIDADE_MAXIMA"
+              step="1"
+              required
+            />
+          </label>
+        </div>
         <label>
-          Título
-          <input
-            v-model="form.titulo"
-            type="text"
-            maxlength="150"
-            placeholder="ex.: Compartilhamento de dados"
-            :readonly="!!editando"
-            required
-          />
+          Texto
+          <textarea v-model="c.texto" rows="5" required></textarea>
         </label>
-        <label class="versao">
-          Versão
-          <input v-model="form.versao" type="text" maxlength="20" placeholder="ex.: 2.2" required />
+        <label class="check">
+          <input v-model="c.obrigatorio" type="checkbox" />
+          Obrigatório (sem aceitar, o usuário não acessa o sistema)
         </label>
-        <label class="versao">
-          Validade (dias)
-          <input
-            id="termo-validade"
-            v-model.number="form.validade_dias"
-            type="number"
-            min="1"
-            :max="VALIDADE_MAXIMA"
-            step="1"
-            required
-          />
-        </label>
-      </div>
-      <label>
-        Texto
-        <textarea v-model="form.texto" rows="6" required></textarea>
-      </label>
-      <label class="check">
-        <input v-model="form.obrigatorio" type="checkbox" />
-        Obrigatório (sem aceitar, o usuário não acessa o sistema)
-      </label>
+        <button
+          type="button"
+          class="btn-sec remover"
+          :aria-label="`Remover a cláusula ${c.titulo || i + 1}`"
+          @click="remover(i)"
+        >
+          <Trash2 :size="14" aria-hidden="true" />
+          Remover cláusula
+        </button>
+      </fieldset>
+
+      <button type="button" class="btn-sec adicionar" @click="adicionar">
+        <Plus :size="14" aria-hidden="true" />
+        Adicionar cláusula
+      </button>
+
       <div class="acoes">
         <button type="submit" class="btn" :disabled="salvando">
           <FilePlus2 :size="15" aria-hidden="true" />
-          {{
-            salvando ? 'Salvando…' : editando ? 'Publicar nova versão da parte' : 'Cadastrar termo'
-          }}
+          {{ salvando ? 'Publicando…' : 'Publicar nova versão do documento' }}
         </button>
-        <button v-if="editando" type="button" class="btn-sec" @click="cancelar">
-          Cancelar edição
-        </button>
+        <button type="button" class="btn-sec cancelar" @click="cancelar">Cancelar</button>
       </div>
     </form>
-
-    <details v-if="partes.anteriores.length" class="anteriores">
-      <summary>Versões anteriores ({{ partes.anteriores.length }})</summary>
-      <table class="tabela">
-        <thead>
-          <tr>
-            <th>Parte</th>
-            <th>Versão</th>
-            <th>Tipo</th>
-            <th>Validade</th>
-            <th>Cadastrada em</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="t in partes.anteriores" :key="t.id">
-            <td>{{ t.titulo }}</td>
-            <td>{{ t.versao }}</td>
-            <td>{{ t.obrigatorio ? 'Obrigatório' : 'Opcional' }}</td>
-            <td>{{ t.validade_dias }} dias</td>
-            <td>{{ new Date(t.criado_em).toLocaleDateString('pt-BR') }}</td>
-          </tr>
-        </tbody>
-      </table>
-    </details>
 
     <details v-if="documentos.length || erroDocumentos" class="anteriores documentos">
       <summary>Versões do documento ({{ documentos.length }})</summary>
       <p class="nota">
-        Cada conjunto de termos em vigor é uma versão do documento, com hash próprio. A resposta de
-        cada usuário aponta para a versão que ele viu; nenhuma versão pode ser alterada nem apagada.
+        Cada versão do documento tem hash próprio. A resposta de cada usuário aponta para a versão
+        que ele viu; nenhuma versão pode ser alterada nem apagada.
       </p>
       <p v-if="erroDocumentos" class="erro">{{ erroDocumentos }}</p>
       <table v-else class="tabela">
@@ -262,14 +255,16 @@
             <th>Versão</th>
             <th>Vigente desde</th>
             <th>Hash</th>
-            <th>Termos</th>
+            <th>Cláusulas</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="(d, i) in documentos" :key="d.id">
+          <tr v-for="d in documentos" :key="d.id">
             <td>
-              #{{ d.id }}
-              <span v-if="i === 0" class="em-vigor">em vigor</span>
+              {{ d.numero }}
+              <span v-if="documentoAtual && d.id === documentoAtual.id" class="em-vigor"
+                >em vigor</span
+              >
             </td>
             <td>{{ dataHora(d.vigente_desde) }}</td>
             <td>
@@ -278,7 +273,7 @@
             <td>
               <ul class="termos-doc">
                 <li v-for="t in d.termos" :key="t.id">
-                  {{ t.titulo }} v{{ t.versao }}
+                  {{ t.titulo }}
                   <small>({{ t.obrigatorio ? 'obrigatório' : 'opcional' }})</small>
                 </li>
               </ul>
@@ -339,8 +334,8 @@
   .linha label {
     flex: 1;
   }
-  .linha .versao {
-    flex: 0 0 140px;
+  .linha .validade {
+    flex: 0 0 160px;
   }
   label {
     display: flex;
@@ -436,22 +431,6 @@
     background: #e2e8f0;
     color: #334155;
   }
-  .btn-editar {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    padding: 0.3rem 0.65rem;
-    border: 1px solid #cbd5e1;
-    border-radius: 8px;
-    background: #fff;
-    color: #334155;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .btn-editar:hover {
-    border-color: #7c3aed;
-    color: #7c3aed;
-  }
   .titulo-form {
     margin: 0;
     font-size: 1rem;
@@ -467,6 +446,9 @@
     gap: 0.6rem;
   }
   .btn-sec {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
     padding: 0.5rem 0.9rem;
     border: 1px solid #cbd5e1;
     border-radius: 8px;
@@ -475,9 +457,34 @@
     font-weight: 600;
     cursor: pointer;
   }
-  input[readonly] {
-    background: #f1f5f9;
+  .clausula {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    margin: 0;
+    padding: 0.9rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+  }
+  .clausula legend {
+    padding: 0 0.4rem;
+    font-size: 0.8rem;
+    font-weight: 700;
     color: #475569;
+  }
+  .clausula .remover {
+    align-self: flex-start;
+  }
+  input[type='number'] {
+    padding: 0.5rem 0.65rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font: inherit;
+  }
+  .vazio {
+    margin: 0 0 1rem;
+    color: #64748b;
+    font-size: 0.85rem;
   }
   .anteriores {
     margin-top: 1.25rem;

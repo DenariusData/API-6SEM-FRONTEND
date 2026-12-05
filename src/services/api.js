@@ -289,16 +289,27 @@ export async function listarTermos() {
 }
 
 /**
- * Versões do documento de termos, da mais nova: hash, data de vigência e os
- * termos de cada uma (só administrador, AKA-120).
+ * Versões do documento de termos, da mais nova: número, hash, data de
+ * vigência e as cláusulas de cada uma (só administrador, AKA-120).
  */
 export async function listarDocumentosTermos() {
   return apiFetch('/api/termos/documentos/');
 }
 
-/** Cadastra um termo ou uma nova versão (só administrador, AKA-109). */
-export async function cadastrarTermo(dados) {
-  return apiFetch('/api/termos/', { method: 'POST', body: dados });
+/**
+ * Publica uma nova versão do documento inteiro (só administrador, AKA-109).
+ * `clausulas` é a lista completa: [{ titulo, texto, obrigatorio, validade_dias }].
+ */
+export async function publicarDocumentoTermos(clausulas) {
+  return apiFetch('/api/termos/documentos/', { method: 'POST', body: { clausulas } });
+}
+
+/**
+ * Versões do documento que o usuário já respondeu, da mais recente, com o
+ * texto de cada cláusula e a resposta dele. Só leitura (AKA-109).
+ */
+export async function historicoTermos() {
+  return apiFetch('/api/auth/termos/historico/');
 }
 
 /** Lista os usuários (só administrador). */
