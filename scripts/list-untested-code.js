@@ -5,28 +5,21 @@
 // junta as funções que nenhum teste chamou, para o dev ver direto no resumo
 // do CI o que ainda falta testar.
 //
-// Uso (job sonarqube do CI, depois de npm run test:ci):
-//   node scripts/list-untested-code.js coverage/lcov.info origin/develop
+// Uso (job sonarqube do CI, depois de npm run test:ci): os arquivos alterados
+// entram pela entrada padrão, um por linha.
+//   git diff --name-only --diff-filter=AM origin/develop...HEAD -- src \
+//     | node scripts/list-untested-code.js coverage/lcov.info
 //
-// É só um relatório: sempre termina com código 0.
+// É só um relatório: não reprova o PR.
 
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import process from 'node:process';
 
-const [reportPath, baseRef] = process.argv.slice(2);
+const [reportPath] = process.argv.slice(2);
 
-function changedSourceFiles(base) {
-  try {
-    const output = execFileSync(
-      'git',
-      ['diff', '--name-only', '--diff-filter=AM', `${base}...HEAD`, '--', 'src'],
-      { encoding: 'utf8' }
-    );
-    return new Set(output.split('\n').filter(Boolean));
-  } catch {
-    return new Set();
-  }
+// Caminhos dos arquivos alterados no PR, um por linha (saída do git diff).
+function changedFilesFromStdin() {
+  return new Set(readFileSync(0, 'utf8').split('\n').filter(Boolean));
 }
 
 // Devolve { arquivo: { functions: [{ line, hits }], lines: [{ line, hits }] } }
@@ -88,8 +81,8 @@ function compact(numbers) {
 
 function main() {
   console.log('## Untested code in the files changed by this PR\n');
-  if (!reportPath || !baseRef) {
-    console.log('Usage: list-untested-code.js <lcov.info> <base-ref>');
+  if (!reportPath) {
+    console.log('Usage: git diff --name-only ... | list-untested-code.js <lcov.info>');
     return;
   }
   if (!existsSync(reportPath)) {
@@ -98,9 +91,9 @@ function main() {
   }
 
   const coverage = parseLcov(readFileSync(reportPath, 'utf8'));
-  const changed = changedSourceFiles(baseRef);
+  const changed = changedFilesFromStdin();
   const rows = [];
-  for (const file of Object.keys(coverage).sort()) {
+  for (const file of Object.keys(coverage).sort((a, b) => a.localeCompare(b))) {
     if (!changed.has(file) || !existsSync(file)) continue;
     const { functions, lines } = coverage[file];
     const missingLines = lines.filter((l) => l.hits === 0).map((l) => l.line);
