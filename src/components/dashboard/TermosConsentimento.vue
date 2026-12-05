@@ -7,17 +7,25 @@
    * precisa ser respondido de novo.
    * Visualizar termos: um único botão abre o texto de todos os termos juntos,
    * só para leitura, sem mudar nenhuma resposta.
+   * Histórico: só o documento tem versão. O usuário vê todas as versões do
+   * documento que já respondeu, não só a vigente: cada uma com o texto que ele
+   * viu e o que respondeu em cada cláusula. As anteriores são só leitura.
    */
   import { nextTick, onMounted, ref } from 'vue';
-  import { Eye, FileCheck2, X } from 'lucide-vue-next';
-  import { meusTermos, responderTermos } from '../../services/api.js';
+  import { Eye, FileCheck2, History, X } from 'lucide-vue-next';
+  import { historicoTermos, meusTermos, responderTermos } from '../../services/api.js';
 
   const termos = ref([]);
   const erro = ref('');
   const salvando = ref(null);
-  const lendo = ref(false);
+  // Janela aberta: '' (nenhuma), 'termos' (todos os termos em vigor) ou 'historico'.
+  const janela = ref('');
   const botaoFechar = ref(null);
   let botaoDeOrigem = null;
+
+  const historico = ref([]);
+  const carregandoHistorico = ref(false);
+  const erroHistorico = ref('');
 
   const formatarData = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : '');
 
@@ -47,19 +55,42 @@
     }
   };
 
-  // Abre todos os termos juntos, só para leitura. Guarda o botão que abriu, para
-  // devolver o foco a ele ao fechar (quem usa o teclado volta ao ponto onde estava).
-  const visualizar = async (evento) => {
+  // Abre uma janela só para leitura. Guarda o botão que abriu, para devolver o
+  // foco a ele ao fechar (quem usa o teclado volta ao ponto onde estava).
+  const abrir = async (nome, evento) => {
     botaoDeOrigem = evento?.currentTarget ?? null;
-    lendo.value = true;
+    janela.value = nome;
     await nextTick();
     botaoFechar.value?.focus();
   };
 
+  const visualizar = (evento) => abrir('termos', evento);
+
+  const verHistorico = async (evento) => {
+    const abertura = abrir('historico', evento);
+    carregandoHistorico.value = true;
+    erroHistorico.value = '';
+    try {
+      const data = await historicoTermos();
+      historico.value = data?.documentos ?? [];
+    } catch (e) {
+      erroHistorico.value = e?.message || 'Não foi possível carregar o histórico.';
+    } finally {
+      carregandoHistorico.value = false;
+    }
+    await abertura;
+  };
+
   const fechar = () => {
-    lendo.value = false;
+    janela.value = '';
     botaoDeOrigem?.focus();
     botaoDeOrigem = null;
+  };
+
+  const rotuloResposta = (clausula) => {
+    if (clausula.aceito === null) return 'Sem resposta';
+    const resposta = clausula.aceito ? 'Aceito' : 'Não aceito';
+    return `${resposta} em ${formatarData(clausula.respondido_em)}`;
   };
 
   onMounted(carregar);
@@ -69,16 +100,20 @@
   <section class="termos">
     <div class="termos__topo">
       <h3><FileCheck2 :size="16" aria-hidden="true" /> Termos e consentimentos</h3>
-      <button v-if="termos.length" type="button" class="btn btn--sec" @click="visualizar($event)">
-        <Eye :size="13" aria-hidden="true" /> Visualizar termos
-      </button>
+      <div class="termos__botoes">
+        <button v-if="termos.length" type="button" class="btn btn--sec" @click="visualizar($event)">
+          <Eye :size="13" aria-hidden="true" /> Visualizar termos
+        </button>
+        <button type="button" class="btn btn--sec" @click="verHistorico($event)">
+          <History :size="13" aria-hidden="true" /> Histórico de aceites
+        </button>
+      </div>
     </div>
     <p v-if="erro" class="termos__erro" role="alert">{{ erro }}</p>
     <ul class="termos__lista">
       <li v-for="termo in termos" :key="termo.id" class="termos__item">
         <div>
           <strong>{{ termo.titulo }}</strong>
-          <span class="termos__versao">v{{ termo.versao }}</span>
           <span class="termos__situacao">
             <template v-if="termo.vencido">
               <span class="termos__vencido">Venceu em {{ formatarData(termo.valido_ate) }}</span>
@@ -105,7 +140,7 @@
     </ul>
 
     <div
-      v-if="lendo"
+      v-if="janela === 'termos'"
       class="termos__fundo"
       data-testid="termo-fundo"
       @click.self="fechar"
@@ -133,13 +168,83 @@
           <article v-for="termo in termos" :key="termo.id" class="termos__documento">
             <h5>
               {{ termo.titulo }}
-              <span class="termos__versao">v{{ termo.versao }}</span>
               <span class="termos__versao"
                 >· {{ termo.obrigatorio ? 'Obrigatório' : 'Opcional' }}</span
               >
             </h5>
             <p class="termos__texto">{{ termo.texto }}</p>
           </article>
+        </div>
+      </div>
+    </div>
+
+    <div
+      v-if="janela === 'historico'"
+      class="termos__fundo"
+      data-testid="historico-fundo"
+      @click.self="fechar"
+      @keydown.esc="fechar"
+    >
+      <div
+        class="termos__janela"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Histórico de aceites dos termos"
+      >
+        <header class="termos__janela-topo">
+          <h4>Histórico de aceites</h4>
+          <button
+            ref="botaoFechar"
+            type="button"
+            class="termos__fechar"
+            aria-label="Fechar"
+            @click="fechar"
+          >
+            <X :size="16" aria-hidden="true" />
+          </button>
+        </header>
+        <div class="termos__leitura">
+          <p v-if="carregandoHistorico" class="termos__aviso">Carregando o histórico…</p>
+          <p v-else-if="erroHistorico" class="termos__erro" role="alert">{{ erroHistorico }}</p>
+          <p v-else-if="!historico.length" class="termos__aviso">
+            Você ainda não respondeu nenhuma versão dos termos.
+          </p>
+          <details
+            v-for="(versao, i) in historico"
+            :key="versao.documento?.id ?? 'antigas'"
+            class="termos__versao-doc"
+            :open="i === 0"
+          >
+            <summary>
+              <strong>
+                {{
+                  versao.documento
+                    ? `Versão ${versao.documento.numero}`
+                    : 'Respostas anteriores ao controle de versões'
+                }}
+              </strong>
+              <span class="termos__tag" :class="{ 'termos__tag--vigente': versao.vigente }">
+                {{ versao.vigente ? 'Em vigor' : 'Anterior · somente leitura' }}
+              </span>
+              <span class="termos__situacao">
+                Respondida em {{ formatarData(versao.respondido_em) }}
+              </span>
+            </summary>
+            <article
+              v-for="clausula in versao.clausulas"
+              :key="clausula.termo_id"
+              class="termos__documento"
+            >
+              <h5>
+                {{ clausula.titulo }}
+                <span class="termos__versao"
+                  >· {{ clausula.obrigatorio ? 'Obrigatório' : 'Opcional' }}</span
+                >
+              </h5>
+              <p class="termos__resposta">{{ rotuloResposta(clausula) }}</p>
+              <p class="termos__texto">{{ clausula.texto }}</p>
+            </article>
+          </details>
         </div>
       </div>
     </div>
@@ -169,6 +274,12 @@
     margin: 0;
     font-size: 1rem;
     color: #1e293b;
+  }
+  .termos__botoes {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.4rem;
   }
   .termos__lista {
     list-style: none;
@@ -263,6 +374,44 @@
     margin: 0 0 0.4rem;
     font-size: 0.92rem;
     color: #1e293b;
+  }
+  .termos__aviso {
+    margin: 1rem 0 0;
+    color: #64748b;
+    font-size: 0.88rem;
+  }
+  .termos__versao-doc {
+    margin-top: 0.75rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+  }
+  .termos__versao-doc summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    cursor: pointer;
+    font-size: 0.9rem;
+    color: #1e293b;
+  }
+  .termos__tag {
+    padding: 0.05rem 0.5rem;
+    border-radius: 999px;
+    background: #e2e8f0;
+    color: #334155;
+    font-size: 0.7rem;
+    font-weight: 600;
+  }
+  .termos__tag--vigente {
+    background: #dcfce7;
+    color: #166534;
+  }
+  .termos__resposta {
+    margin: 0 0 0.4rem;
+    color: #64748b;
+    font-size: 0.78rem;
+    font-weight: 600;
   }
   .termos__texto {
     margin: 0;

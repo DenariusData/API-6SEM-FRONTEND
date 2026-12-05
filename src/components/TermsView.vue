@@ -88,7 +88,6 @@
         <div v-for="termo in termos" :key="termo.id" class="clause-item">
           <h3 class="clause-title">
             {{ termo.titulo }}
-            <span class="termo-versao">v{{ termo.versao }}</span>
             <span :class="['termo-tag', termo.obrigatorio ? 'termo-tag--obrig' : 'termo-tag--opc']">
               {{ termo.obrigatorio ? 'Obrigatório' : 'Opcional' }}
             </span>
@@ -305,12 +304,6 @@
     box-shadow: 0 6px 20px rgba(126, 34, 206, 0.45);
   }
 
-  .termo-versao {
-    margin-left: 0.4rem;
-    font-size: 0.72rem;
-    font-weight: 600;
-    color: #64748b;
-  }
   .termo-vencido {
     margin: 0.35rem 0 0.5rem;
     padding: 0.5rem 0.75rem;

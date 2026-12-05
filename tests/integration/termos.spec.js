@@ -6,9 +6,9 @@ import TermosConsentimento from '@/components/dashboard/TermosConsentimento.vue'
 import { API, server } from './server';
 
 const PENDENTES = [
-  { id: 1, titulo: 'Termo de Uso', texto: 'Texto 1', versao: '2.1', obrigatorio: true },
-  { id: 2, titulo: 'Aviso de Privacidade', texto: 'Texto 2', versao: '1.0', obrigatorio: true },
-  { id: 3, titulo: 'Comunicações por e-mail', texto: 'Texto 3', versao: '1.0', obrigatorio: false },
+  { id: 1, titulo: 'Termo de Uso', texto: 'Texto 1', obrigatorio: true },
+  { id: 2, titulo: 'Aviso de Privacidade', texto: 'Texto 2', obrigatorio: true },
+  { id: 3, titulo: 'Comunicações por e-mail', texto: 'Texto 3', obrigatorio: false },
 ];
 
 describe('Tela de termos (AKA-109)', () => {
@@ -91,7 +91,7 @@ describe('Termos em Meus dados (AKA-109)', () => {
 
     const wrapper = mount(TermosConsentimento);
     await flushPromises();
-    const acoes = wrapper.findAll('button').filter((b) => !b.text().includes('Visualizar'));
+    const acoes = wrapper.findAll('.termos__item button');
     expect(acoes).toHaveLength(1); // só o opcional tem Aceitar/Revogar
     expect(acoes[0].text()).toBe('Revogar');
 
@@ -99,15 +99,7 @@ describe('Termos em Meus dados (AKA-109)', () => {
     await flushPromises();
 
     expect(enviado.respostas).toEqual([{ termo_id: 3, aceito: false }]);
-    await vi.waitFor(() =>
-      expect(
-        wrapper
-          .findAll('button')
-          .filter((b) => !b.text().includes('Visualizar'))
-          .at(0)
-          .text()
-      ).toBe('Aceitar')
-    );
+    await vi.waitFor(() => expect(wrapper.find('.termos__item button').text()).toBe('Aceitar'));
   });
 });
 
@@ -152,7 +144,7 @@ describe('Visualizar termos em Meus dados', () => {
     wrapper.unmount();
   });
 
-  it('abre todos os termos juntos, cada um com título, versão e texto completo', async () => {
+  it('abre todos os termos juntos, cada um com título e texto completo, sem versão', async () => {
     const { wrapper } = await montar();
 
     await botaoVisualizar(wrapper)[0].trigger('click');
@@ -161,7 +153,7 @@ describe('Visualizar termos em Meus dados', () => {
     const documentos = janela.findAll('.termos__documento');
     expect(documentos).toHaveLength(3);
     expect(documentos[0].text()).toContain('Termo de Uso');
-    expect(documentos[0].text()).toContain('v2.1');
+    expect(documentos[0].text()).not.toMatch(/\bv\d/);
     expect(documentos[0].text()).toContain('Primeira linha do termo.');
     expect(documentos[0].text()).toContain('Segunda linha do termo.');
     expect(documentos[1].text()).toContain('Aviso de Privacidade');
@@ -312,12 +304,207 @@ describe('Validade do consentimento (AKA-117)', () => {
 
     expect(itens[0].text()).toContain('válido até 23/11/2027');
     expect(itens[1].text()).toContain('Venceu em 01/10/2026');
-    const botao = itens[1].findAll('button').find((b) => !b.text().includes('Visualizar'));
+    const botao = itens[1].find('button');
     expect(botao.text()).toBe('Renovar');
 
     await botao.trigger('click');
     await flushPromises();
 
     expect(enviado.respostas).toEqual([{ termo_id: 3, aceito: true }]);
+  });
+});
+
+describe('Histórico de aceites em Meus dados', () => {
+  const clausula = (id, titulo, obrigatorio, aceito, texto) => ({
+    termo_id: id,
+    titulo,
+    texto,
+    obrigatorio,
+    aceito,
+    respondido_em: aceito === null ? null : '2026-11-23T12:00:00Z',
+  });
+  const VERSAO_2 = {
+    documento: { id: 2, numero: 2, hash: 'b'.repeat(64), vigente_desde: '2026-12-01T12:00:00Z' },
+    vigente: true,
+    respondido_em: '2026-12-02T12:00:00Z',
+    clausulas: [
+      clausula(11, 'Termo de Uso', true, true, 'Texto novo do termo de uso.'),
+      clausula(13, 'Comunicações por e-mail', false, false, 'Aceito receber avisos.'),
+    ],
+  };
+  const VERSAO_1 = {
+    documento: { id: 1, numero: 1, hash: 'a'.repeat(64), vigente_desde: '2026-11-23T12:00:00Z' },
+    vigente: false,
+    respondido_em: '2026-11-23T12:00:00Z',
+    clausulas: [
+      clausula(1, 'Termo de Uso', true, true, 'Texto antigo do termo de uso.'),
+      clausula(3, 'Comunicações por e-mail', false, null, 'Aceito receber avisos.'),
+    ],
+  };
+
+  const montar = async (
+    resposta = () => HttpResponse.json({ documentos: [VERSAO_2, VERSAO_1] })
+  ) => {
+    let pedidos = 0;
+    let posts = 0;
+    server.use(
+      http.get(`${API}/auth/termos/`, () =>
+        HttpResponse.json({
+          termos: [{ ...PENDENTES[0], aceito: true, respondido_em: '2026-12-02T12:00:00Z' }],
+        })
+      ),
+      http.get(`${API}/auth/termos/historico/`, () => {
+        pedidos += 1;
+        return resposta();
+      }),
+      http.post(`${API}/auth/termos/aceite/`, () => {
+        posts += 1;
+        return HttpResponse.json({ pendentes: [], termos_pendentes: false });
+      })
+    );
+    const wrapper = mount(TermosConsentimento, { attachTo: document.body });
+    await flushPromises();
+    return { wrapper, pedidos: () => pedidos, posts: () => posts };
+  };
+
+  const botaoHistorico = (wrapper) =>
+    wrapper.findAll('button').find((b) => b.text().includes('Histórico de aceites'));
+  const abrir = async (wrapper) => {
+    await botaoHistorico(wrapper).trigger('click');
+    await flushPromises();
+  };
+
+  it('só busca o histórico quando o usuário abre', async () => {
+    const { wrapper, pedidos } = await montar();
+
+    expect(pedidos()).toBe(0);
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+
+    await abrir(wrapper);
+
+    expect(pedidos()).toBe(1);
+    expect(wrapper.find('[role="dialog"]').attributes('aria-label')).toContain('Histórico');
+    wrapper.unmount();
+  });
+
+  it('lista todas as versões que o usuário respondeu, não só a vigente', async () => {
+    const { wrapper } = await montar();
+
+    await abrir(wrapper);
+
+    const versoes = wrapper.findAll('details.termos__versao-doc');
+    expect(versoes).toHaveLength(2);
+    expect(versoes[0].find('summary').text()).toContain('Versão 2');
+    expect(versoes[0].find('summary').text()).toContain('Em vigor');
+    expect(versoes[0].find('summary').text()).toContain('Respondida em 02/12/2026');
+    expect(versoes[1].find('summary').text()).toContain('Versão 1');
+    expect(versoes[1].find('summary').text()).toContain('Anterior · somente leitura');
+    wrapper.unmount();
+  });
+
+  it('cada versão mostra o texto que o usuário viu e a resposta dele em cada cláusula', async () => {
+    const { wrapper } = await montar();
+
+    await abrir(wrapper);
+
+    const [nova, antiga] = wrapper.findAll('details.termos__versao-doc');
+    expect(nova.text()).toContain('Texto novo do termo de uso.');
+    expect(antiga.text()).toContain('Texto antigo do termo de uso.');
+    const respostasNova = nova.findAll('.termos__documento');
+    expect(respostasNova[0].text()).toContain('Obrigatório');
+    expect(respostasNova[0].text()).toContain('Aceito em 23/11/2026');
+    expect(respostasNova[1].text()).toContain('Opcional');
+    expect(respostasNova[1].text()).toContain('Não aceito em 23/11/2026');
+    expect(antiga.findAll('.termos__documento')[1].text()).toContain('Sem resposta');
+    expect(wrapper.find('[role="dialog"]').text()).not.toMatch(/\bv\d/);
+    wrapper.unmount();
+  });
+
+  it('só a versão mais recente começa aberta', async () => {
+    const { wrapper } = await montar();
+
+    await abrir(wrapper);
+
+    const versoes = wrapper.findAll('details.termos__versao-doc');
+    expect(versoes[0].element.open).toBe(true);
+    expect(versoes[1].element.open).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('é só leitura: sem campos nem botões de resposta, e ler não grava nada', async () => {
+    const { wrapper, posts } = await montar();
+
+    await abrir(wrapper);
+
+    const janela = wrapper.find('[role="dialog"]');
+    expect(janela.find('input, textarea').exists()).toBe(false);
+    expect(janela.findAll('button')).toHaveLength(1); // só o Fechar
+    await janela.find('button[aria-label="Fechar"]').trigger('click');
+    expect(posts()).toBe(0);
+    wrapper.unmount();
+  });
+
+  it('respostas antigas sem versão do documento ficam num grupo à parte', async () => {
+    const { wrapper } = await montar(() =>
+      HttpResponse.json({
+        documentos: [{ ...VERSAO_1, documento: null }],
+      })
+    );
+
+    await abrir(wrapper);
+
+    expect(wrapper.find('details.termos__versao-doc summary').text()).toContain(
+      'Respostas anteriores ao controle de versões'
+    );
+    wrapper.unmount();
+  });
+
+  it('sem respostas, avisa que ainda não há histórico', async () => {
+    const { wrapper } = await montar(() => HttpResponse.json({ documentos: [] }));
+
+    await abrir(wrapper);
+
+    expect(wrapper.find('[role="dialog"]').text()).toContain('ainda não respondeu nenhuma versão');
+    wrapper.unmount();
+  });
+
+  it('mostra o erro quando o histórico não carrega', async () => {
+    const { wrapper } = await montar(() =>
+      HttpResponse.json({ detail: 'Falhou.' }, { status: 500 })
+    );
+
+    await abrir(wrapper);
+
+    expect(wrapper.find('[role="dialog"] [role="alert"]').exists()).toBe(true);
+    wrapper.unmount();
+  });
+
+  it('fecha pelo Fechar, devolve o foco ao botão e Esc também fecha', async () => {
+    const { wrapper } = await montar();
+    const botao = botaoHistorico(wrapper);
+
+    await abrir(wrapper);
+    expect(document.activeElement).toBe(wrapper.find('button[aria-label="Fechar"]').element);
+    await wrapper.find('button[aria-label="Fechar"]').trigger('click');
+
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+    expect(document.activeElement).toBe(botao.element);
+
+    await abrir(wrapper);
+    await wrapper.find('[data-testid="historico-fundo"]').trigger('keydown', { key: 'Escape' });
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it('o botão aparece mesmo sem termos em vigor', async () => {
+    server.use(
+      http.get(`${API}/auth/termos/`, () => HttpResponse.json({ termos: [] })),
+      http.get(`${API}/auth/termos/historico/`, () => HttpResponse.json({ documentos: [] }))
+    );
+    const wrapper = mount(TermosConsentimento);
+    await flushPromises();
+
+    expect(botaoHistorico(wrapper)).toBeDefined();
+    wrapper.unmount();
   });
 });
