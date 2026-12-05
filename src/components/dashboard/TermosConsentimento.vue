@@ -5,14 +5,18 @@
    * grava uma nova resposta no servidor.
    * Validade (AKA-117): cada resposta vale até uma data; vencida, o termo
    * precisa ser respondido de novo.
+   * Visualizar termo: abre o texto do termo em leitura, sem mudar a resposta.
    */
-  import { onMounted, ref } from 'vue';
-  import { FileCheck2 } from 'lucide-vue-next';
+  import { nextTick, onMounted, ref } from 'vue';
+  import { Eye, FileCheck2, X } from 'lucide-vue-next';
   import { meusTermos, responderTermos } from '../../services/api.js';
 
   const termos = ref([]);
   const erro = ref('');
   const salvando = ref(null);
+  const lendo = ref(null);
+  const botaoFechar = ref(null);
+  let botaoDeOrigem = null;
 
   const formatarData = (iso) => (iso ? new Date(iso).toLocaleDateString('pt-BR') : '');
 
@@ -42,6 +46,21 @@
     }
   };
 
+  // Abre o termo só para leitura. Guarda o botão que abriu, para devolver o foco
+  // a ele ao fechar (quem usa o teclado volta ao ponto onde estava).
+  const visualizar = async (termo, evento) => {
+    botaoDeOrigem = evento?.currentTarget ?? null;
+    lendo.value = termo;
+    await nextTick();
+    botaoFechar.value?.focus();
+  };
+
+  const fechar = () => {
+    lendo.value = null;
+    botaoDeOrigem?.focus();
+    botaoDeOrigem = null;
+  };
+
   onMounted(carregar);
 </script>
 
@@ -67,17 +86,59 @@
             · {{ termo.obrigatorio ? 'Obrigatório' : 'Opcional' }}
           </span>
         </div>
-        <button
-          v-if="!termo.obrigatorio"
-          type="button"
-          :class="['btn', emVigor(termo) ? 'btn--sec' : 'btn--pri']"
-          :disabled="salvando === termo.id"
-          @click="alterar(termo, !emVigor(termo))"
-        >
-          {{ emVigor(termo) ? 'Revogar' : termo.vencido ? 'Renovar' : 'Aceitar' }}
-        </button>
+        <div class="termos__acoes">
+          <button
+            type="button"
+            class="btn btn--sec"
+            :aria-label="`Visualizar termo: ${termo.titulo}`"
+            @click="visualizar(termo, $event)"
+          >
+            <Eye :size="13" aria-hidden="true" /> Visualizar termo
+          </button>
+          <button
+            v-if="!termo.obrigatorio"
+            type="button"
+            :class="['btn', emVigor(termo) ? 'btn--sec' : 'btn--pri']"
+            :disabled="salvando === termo.id"
+            @click="alterar(termo, !emVigor(termo))"
+          >
+            {{ emVigor(termo) ? 'Revogar' : termo.vencido ? 'Renovar' : 'Aceitar' }}
+          </button>
+        </div>
       </li>
     </ul>
+
+    <div
+      v-if="lendo"
+      class="termos__fundo"
+      data-testid="termo-fundo"
+      @click.self="fechar"
+      @keydown.esc="fechar"
+    >
+      <div
+        class="termos__janela"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="`${lendo.titulo}, versão ${lendo.versao}`"
+      >
+        <header class="termos__janela-topo">
+          <div>
+            <h4>{{ lendo.titulo }}</h4>
+            <span class="termos__versao">v{{ lendo.versao }}</span>
+          </div>
+          <button
+            ref="botaoFechar"
+            type="button"
+            class="termos__fechar"
+            aria-label="Fechar"
+            @click="fechar"
+          >
+            <X :size="16" aria-hidden="true" />
+          </button>
+        </header>
+        <p class="termos__texto">{{ lendo.texto }}</p>
+      </div>
+    </div>
   </section>
 </template>
 
@@ -131,7 +192,70 @@
     color: #b91c1c;
     font-size: 0.85rem;
   }
+  .termos__acoes {
+    display: flex;
+    flex-shrink: 0;
+    gap: 0.4rem;
+  }
+  .termos__fundo {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: rgba(15, 23, 42, 0.55);
+  }
+  .termos__janela {
+    width: 100%;
+    max-width: 640px;
+    max-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.3);
+  }
+  .termos__janela-topo {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 1rem 1.25rem 0.75rem;
+    border-bottom: 1px solid #e2e8f0;
+  }
+  .termos__janela-topo h4 {
+    display: inline;
+    margin: 0;
+    font-size: 1rem;
+    color: #1e293b;
+  }
+  .termos__fechar {
+    display: flex;
+    padding: 0.25rem;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #475569;
+    cursor: pointer;
+  }
+  .termos__fechar:hover {
+    background: #f1f5f9;
+  }
+  .termos__texto {
+    margin: 0;
+    padding: 1rem 1.25rem 1.25rem;
+    overflow-y: auto;
+    white-space: pre-line;
+    font-size: 0.88rem;
+    line-height: 1.6;
+    color: #334155;
+  }
   .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
     padding: 0.35rem 0.75rem;
     border-radius: 8px;
     border: 1px solid transparent;
