@@ -30,35 +30,6 @@ Requisito: _(preenchido automaticamente)_
 1.
 2.
 
-## Plano de testes
-
-<!-- Escreva antes de começar a codar e complete antes de pedir revisão. Uma linha por critério de aceite do card.
-Unidade no front = componente Vue (ou função em src/utils). Regras completas: https://github.com/DenariusData/API-6SEM#tests
-Integração no front = tela + API respondida pelo MSW. Regras completas: https://github.com/DenariusData/API-6SEM#integration-tests
-PR sem mudança de comportamento (docs, ci, chore): escreva "Não se aplica" e o motivo. -->
-
-| Critério de aceite | Unidade (arquivo → componente/função) | Teste (arquivo → nome) | Tipo                  |
-| ------------------ | ------------------------------------- | ---------------------- | --------------------- |
-|                    |                                       |                        | Unitário / Integração |
-
-## Checklist de testes
-
-- [ ] Todo critério de aceite do card está no plano com pelo menos um teste
-- [ ] Todo caminho (`if`/`else`) e erro tratado das unidades alteradas tem teste
-- [ ] Os testes unitários não usam API real, rede nem relógio real (o `fetch` está mockado)
-- [ ] Cada teste confere um comportamento, segue Arrange/Act/Assert e o nome diz o resultado esperado
-- [ ] Vi cada teste novo falhar uma vez (quebrando o valor esperado ou o código)
-- [ ] `npm run test:unit` passa localmente
-- [ ] Correção de bug: incluí um teste que falhava antes da correção
-
-## Checklist de testes de integração
-
-- [ ] Todo critério que depende da resposta da API tem teste de integração no plano
-- [ ] O caminho certo e cada erro que o usuário vê (401, 403, 429, 503...) têm teste
-- [ ] Os handlers do MSW batem com a resposta real do backend (atualizados se a resposta mudou)
-- [ ] Nenhum `[MSW] Error` de requisição sem handler na saída do teste
-- [ ] `npm run test:integration` passa localmente (ou "Não se aplica" e o motivo)
-
 ## Checklist
 
 - [ ] Testei localmente antes de abrir o PR
