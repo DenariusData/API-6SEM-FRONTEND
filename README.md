@@ -46,7 +46,7 @@ Padrão completo (tipos aceitos, exemplos e regras): [Project Guidelines no API-
 
 O modelo de testes unitários (o que é a unidade, o que testar, quando, quem confere, templates e mapa dos testes) está no [README do projeto](https://github.com/DenariusData/API-6SEM#tests). Aqui a unidade é o **componente Vue** (ou uma função em `src/utils`), montado sozinho com o `fetch` mockado. Todo PR preenche o **Plano de testes** do template.
 
-O modelo de testes de integração (o que é integrado, quando, quem confere, checklist e mapa dos testes) está no [README do projeto](https://github.com/DenariusData/API-6SEM#integration-tests). Aqui a integração é a **tela com a API respondida pelo MSW**, sem o backend rodando. Guia passo a passo: [testes-integracao.md](https://github.com/DenariusData/API-6SEM/blob/develop/docs/testes/testes-integracao.md).
+O modelo de testes de integração (quem escreve, quando, o que é integrado, casos de teste, regras e mapa dos testes) está no [README do projeto](https://github.com/DenariusData/API-6SEM#integration-tests). Os testes de integração são escritos pelo **Tester (QA)** a partir dos casos de teste do card no Jira. Aqui a integração é a **tela com a API respondida pelo MSW**, sem o backend rodando. Guia passo a passo: [testes-integracao.md](https://github.com/DenariusData/API-6SEM/blob/develop/docs/testes/testes-integracao.md).
 
 |                                            | Comando                    |
 | ------------------------------------------ | -------------------------- |
