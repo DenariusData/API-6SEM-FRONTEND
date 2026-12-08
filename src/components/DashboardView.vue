@@ -217,10 +217,10 @@
 
   // 'auto': o backend identifica o idioma da pergunta e responde nele (AKA-67)
   const AUTOMATIC_LANGUAGE = 'auto';
-  const IDIOMAS_ACEITOS = [AUTOMATIC_LANGUAGE, 'pt-BR', 'en'];
+  const IDIOMAS_ACEITOS = new Set([AUTOMATIC_LANGUAGE, 'pt-BR', 'en']);
 
   const idiomaSalvo = localStorage.getItem('ai-language');
-  const selectedLanguage = ref(IDIOMAS_ACEITOS.includes(idiomaSalvo) ? idiomaSalvo : 'pt-BR');
+  const selectedLanguage = ref(IDIOMAS_ACEITOS.has(idiomaSalvo) ? idiomaSalvo : 'pt-BR');
 
   const aiTexts = {
     'pt-BR': {
@@ -291,7 +291,7 @@
   const currentAiTexts = computed(() => aiTexts[selectedLanguage.value] ?? aiTexts['pt-BR']);
 
   const changeLanguage = (language) => {
-    if (!IDIOMAS_ACEITOS.includes(language)) return;
+    if (!IDIOMAS_ACEITOS.has(language)) return;
 
     selectedLanguage.value = language;
     localStorage.setItem('ai-language', language);
