@@ -35,6 +35,18 @@
     </span>
 
     <div class="ai-language-options">
+      <!-- Automático: o backend identifica o idioma da pergunta (AKA-67) -->
+      <button
+        type="button"
+        class="ai-language-button"
+        :class="{ selected: modelValue === 'auto' }"
+        :disabled="disabled"
+        title="Responde no idioma da pergunta"
+        @click="selectLanguage('auto')"
+      >
+        Automático
+      </button>
+
       <button
         type="button"
         class="ai-language-button"

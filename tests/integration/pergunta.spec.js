@@ -151,6 +151,38 @@ describe('Pergunta à IA', () => {
     expect(wrapper.find('[data-test="bloco-interpretacao"]').exists()).toBe(false);
   });
 
+  it('no automático envia idioma "auto" e mostra o idioma em que a resposta veio (AKA-67, CT-06)', async () => {
+    let corpo;
+    server.use(
+      http.post(`${API}/perguntas/`, async ({ request }) => {
+        corpo = await request.json();
+        return HttpResponse.json({
+          resposta: 'The marking follows FED-STD-123H [1].',
+          encontrou: true,
+          idioma: 'en',
+          fontes: [],
+        });
+      })
+    );
+    const wrapper = mount(DashboardView, { props: { currentUser: USUARIO } });
+    const automatico = wrapper
+      .findAll('.ai-language-button')
+      .find((b) => b.text() === 'Automático');
+    await automatico.trigger('click');
+
+    await wrapper.find('.ai-input').setValue('How should the cargo be marked?');
+    await wrapper.find('.btn-send-ai').trigger('click');
+    await vi.waitFor(() =>
+      expect(wrapper.find('.btn-send-ai').text()).not.toContain('Processando')
+    );
+    await flushPromises();
+
+    expect(corpo).toEqual({ pergunta: 'How should the cargo be marked?', idioma: 'auto' });
+    expect(automatico.classes()).toContain('selected');
+    expect(wrapper.find('.ai-language-tag').text()).toBe('Resposta em inglês');
+    expect(wrapper.text()).toContain('The marking follows FED-STD-123H [1].');
+  });
+
   it('avisa quando o serviço de IA está fora do ar', async () => {
     server.use(http.post(`${API}/perguntas/`, () => HttpResponse.json({}, { status: 503 })));
 

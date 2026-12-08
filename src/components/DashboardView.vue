@@ -215,7 +215,9 @@
 
   // Interação Q&A (IA com fontes via pipeline RAG do backend)
 
-  const IDIOMAS_ACEITOS = ['pt-BR', 'en'];
+  // 'auto': o backend identifica o idioma da pergunta e responde nele (AKA-67)
+  const AUTOMATIC_LANGUAGE = 'auto';
+  const IDIOMAS_ACEITOS = [AUTOMATIC_LANGUAGE, 'pt-BR', 'en'];
 
   const idiomaSalvo = localStorage.getItem('ai-language');
   const selectedLanguage = ref(IDIOMAS_ACEITOS.includes(idiomaSalvo) ? idiomaSalvo : 'pt-BR');
@@ -285,7 +287,8 @@
     },
   };
 
-  const currentAiTexts = computed(() => aiTexts[selectedLanguage.value]);
+  // No automático a tela fica em português; só a resposta muda de idioma.
+  const currentAiTexts = computed(() => aiTexts[selectedLanguage.value] ?? aiTexts['pt-BR']);
 
   const changeLanguage = (language) => {
     if (!IDIOMAS_ACEITOS.includes(language)) return;
@@ -330,7 +333,8 @@
     const pushAiMessage = (
       text,
       sources = [],
-      language = selectedLanguage.value,
+      // No automático o idioma só é conhecido quando a API responde.
+      language = selectedLanguage.value === AUTOMATIC_LANGUAGE ? '' : selectedLanguage.value,
       excerpts = []
     ) => {
       chatMessages.value.push({
